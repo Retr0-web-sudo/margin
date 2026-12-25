@@ -10,7 +10,7 @@ import { errorMessage, formatWhen, initials } from '../utils';
 type Filter = 'all' | 'owned' | 'shared';
 
 export default function Library() {
-  const { user, switchAccount } = useSession();
+  const { user, switchAccount, createDemoAccount } = useSession();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>('all');
   const [docs, setDocs] = useState<DocSummary[] | null>(null);
@@ -109,6 +109,15 @@ export default function Library() {
     }
   }
 
+  async function handleCreateDemoAccount(name: string) {
+    await createDemoAccount(name);
+    setFilter('all');
+    setDocs(null);
+    setMenuFor(null);
+    setRenamingId(null);
+    setError(null);
+  }
+
   function startRename(doc: DocSummary) {
     if (doc.role === 'viewer') return;
     setMenuFor(null);
@@ -153,6 +162,7 @@ export default function Library() {
         onFilter={setFilter}
         user={user!}
         onSwitch={handleSwitch}
+        onCreateDemoAccount={handleCreateDemoAccount}
         onNew={handleNew}
         onImport={() => fileRef.current?.click()}
         busy={busy}
@@ -185,9 +195,11 @@ export default function Library() {
             </span>
             <h2>{emptyCopy.title}</h2>
             <p>{emptyCopy.body}</p>
-            <button className="btn btn-primary" onClick={handleNew} disabled={busy}>
-              New document
-            </button>
+            {filter === 'shared' ? (
+              <button className="btn btn-primary" onClick={() => setFilter('all')}>View all documents</button>
+            ) : (
+              <button className="btn btn-primary" onClick={handleNew} disabled={busy}>New document</button>
+            )}
           </div>
         ) : (
           <>

@@ -144,6 +144,35 @@ export function createApp(): express.Express {
     res.json({ user });
   }));
 
+  // Simulated demo identity only: no password, real email, or authentication guarantee.
+  // Separate lock and insert statements in one READ COMMITTED transaction ensure a
+  // request waiting on the lock sees newly committed accounts before counting.
+  app.post('/api/auth/demo-users', asyncRoute(async (req, res) => {
+    const raw = req.body?.name;
+    const name = typeof raw === 'string' ? raw.trim().normalize('NFC') : '';
+    const length = Array.from(name).length;
+    if (length < 2 || length > 60 || /[\p{Cc}\p{Cf}]/u.test(name)) {
+      res.status(400).json({ error: 'Enter a display name of 2–60 characters without control characters.' });
+      return;
+    }
+    const [, created] = await sql.transaction([
+      sql`SELECT pg_advisory_xact_lock(hashtext('margin-demo-user-cap-v1'))`,
+      sql`
+        INSERT INTO users (name,email)
+        SELECT ${name}, 'demo-' || gen_random_uuid()::text || '@example.test'
+        WHERE (SELECT count(*) FROM users WHERE email LIKE 'demo-%@example.test') < 50
+        RETURNING id,name,email
+      `,
+    ], { isolationLevel: 'ReadCommitted' });
+    const user = (created as User[])[0];
+    if (!user) {
+      res.status(409).json({ error: 'Demo account limit reached. Select an existing demo account instead.' });
+      return;
+    }
+    setSessionCookie(res, user.id);
+    res.status(201).json({ user });
+  }));
+
   app.get('/api/users', asyncRoute(async (_req, res) => {
     const rows = (await sql`SELECT id, name, email FROM users ORDER BY name ASC`) as User[];
     res.json({ users: rows });

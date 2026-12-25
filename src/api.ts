@@ -38,6 +38,12 @@ export const api = {
       body: JSON.stringify({ userId }),
     }),
 
+  createDemoAccount: (name: string) =>
+    request<{ user: User }>('/api/auth/demo-users', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+
   users: () => request<{ users: User[] }>('/api/users'),
 
   listDocuments: (filter: 'all' | 'owned' | 'shared') =>

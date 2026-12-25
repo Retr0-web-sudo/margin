@@ -67,7 +67,7 @@ button,select{touch-action:manipulation}
 .badge.shared{background:#e7eeff;color:#2d4d9a;border:1px solid #d8e3fa}
 .doc-owner,.doc-when{font-size:12.5px;color:#526277}
 .doc-count{margin:15px 3px 0;font-size:12px;font-weight:500;color:#617087}
-.demo-foot{color:#66798e;letter-spacing:.14em}
+.demo-foot{color:#55657a;letter-spacing:.14em}
 .empty{padding:65px 24px;background:#fffefa;border:1px dashed #c5cfdf;border-radius:12px}
 .empty-icon{background:#e7eeff;color:#2d54be;border:1px solid #d5e0f9;border-radius:9px}
 .empty h2{font-family:var(--margin-editor-font);font-size:26px;font-weight:500;letter-spacing:-.035em}
@@ -202,3 +202,16 @@ button,select{touch-action:manipulation}
  .dialog.margin-history-dialog{width:100%;max-height:calc(100dvh - 40px);padding:16px}
  .dialog.margin-share-dialog{max-width:100%;padding:22px 18px}
 }
+
+
+/* Optional shared demo identity creation. Native dialog supplies modal focus containment. */
+.account-demo-list{max-height:min(48vh,320px);overflow-y:auto;overscroll-behavior:contain}
+.sidebar .create-demo-trigger{display:flex;align-items:center;gap:7px;width:100%;padding:7px 8px;margin-top:8px;color:#dbe8fb;background:#1e3555;border:1px solid #3f5680;border-radius:7px;font-size:12px;text-align:left;cursor:pointer}
+.sidebar .create-demo-trigger:hover{background:#2b4569}
+.sidebar .create-demo-trigger svg{width:15px;height:15px;flex-shrink:0}
+.create-demo-dialog{position:fixed;margin:auto;width:min(460px,calc(100% - 28px));max-width:none;max-height:calc(100dvh - 28px);overflow:auto;color:var(--margin-ink)}
+.create-demo-dialog::backdrop{background:rgba(14,29,49,.50)}
+.create-demo-form{display:grid;gap:8px;margin-top:16px}
+.create-demo-form label{font-weight:650;font-size:13px}
+.create-demo-form input{width:100%;border:1px solid var(--margin-border);border-radius:7px;padding:11px 12px;background:var(--margin-surface);color:var(--margin-ink);font:inherit}
+.create-demo-form .dialog-foot{gap:8px}

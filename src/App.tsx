@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -11,18 +13,20 @@ import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import type { User } from './types';
 import Library from './pages/Library';
-import EditorPage from './pages/EditorPage';
+const EditorPage = lazy(() => import('./pages/EditorPage'));
 
 type SessionValue = {
   user: User | null;
   loading: boolean;
   switchAccount: (userId: string) => Promise<void>;
+  createDemoAccount: (name: string) => Promise<void>;
 };
 
 const SessionContext = createContext<SessionValue>({
   user: null,
   loading: true,
   switchAccount: async () => {},
+  createDemoAccount: async () => {},
 });
 
 export function useSession(): SessionValue {
@@ -56,9 +60,14 @@ export default function App() {
     setUser(r.user);
   }, []);
 
+  const createDemoAccount = useCallback(async (name: string) => {
+    const r = await api.createDemoAccount(name);
+    setUser(r.user);
+  }, []);
+
   const value = useMemo(
-    () => ({ user, loading, switchAccount }),
-    [user, loading, switchAccount]
+    () => ({ user, loading, switchAccount, createDemoAccount }),
+    [user, loading, switchAccount, createDemoAccount]
   );
 
   if (loading) {
@@ -82,7 +91,7 @@ export default function App() {
     <SessionContext.Provider value={value}>
       <Routes>
         <Route path="/documents" element={<Library />} />
-        <Route path="/documents/:id" element={<EditorPage />} />
+        <Route path="/documents/:id" element={<Suspense fallback={<div className="boot" role="status">Loading editor…</div>}><EditorPage /></Suspense>} />
         <Route path="*" element={<Navigate to="/documents" replace />} />
       </Routes>
     </SessionContext.Provider>
