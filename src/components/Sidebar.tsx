@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import type { User } from '../types';
-import { initials } from '../utils';
+import { errorMessage, initials } from '../utils';
 import {
   IconAll,
   IconChevronDown,
@@ -19,6 +19,7 @@ type Props = {
   onFilter: (filter: Filter) => void;
   user: User;
   onSwitch: (userId: string) => void;
+  onCreateDemoAccount: (name: string) => Promise<void>;
   onNew: () => void;
   onImport: () => void;
   busy?: boolean;
@@ -30,15 +31,54 @@ const NAV: Array<{ key: Filter; label: string; icon: typeof IconAll }> = [
   { key: 'shared', label: 'Shared with me', icon: IconShared },
 ];
 
-export default function Sidebar({ filter, onFilter, user, onSwitch, onNew, onImport, busy }: Props) {
+export default function Sidebar({ filter, onFilter, user, onSwitch, onCreateDemoAccount, onNew, onImport, busy }: Props) {
   const [switching, setSwitching] = useState(false);
   const [users, setUsers] = useState<User[] | null>(null);
   const switcherRef = useRef<HTMLDivElement>(null);
+  const createDialog = useRef<HTMLDialogElement>(null);
+  const createTrigger = useRef<HTMLButtonElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [demoName, setDemoName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  function openCreateDialog() {
+    setSwitching(false);
+    setDemoName('');
+    setCreateError(null);
+    createDialog.current?.showModal();
+    nameRef.current?.focus();
+  }
+
+  async function submitCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = demoName.trim();
+    const size = [...name].length;
+    if (creating) return;
+    if (size < 2 || size > 60 || /[\u0000-\u001f\u007f]/.test(name)) {
+      setCreateError('Enter a fictional name of 2–60 characters.');
+      return;
+    }
+    setCreating(true);
+    setCreateError(null);
+    try {
+      await onCreateDemoAccount(name);
+      setUsers(null);
+      createDialog.current?.close();
+    } catch (err) {
+      setCreateError(errorMessage(err));
+    } finally {
+      setCreating(false);
+    }
+  }
 
   useEffect(() => {
-    if (!switching || users) return;
-    api.users().then((r) => setUsers(r.users)).catch(() => setUsers([]));
-  }, [switching, users]);
+    if (!switching) return;
+    let cancelled = false;
+    setUsers(null);
+    api.users().then((r) => { if (!cancelled) setUsers(r.users); }).catch(() => { if (!cancelled) setUsers([]); });
+    return () => { cancelled = true; };
+  }, [switching]);
 
   useEffect(() => {
     if (!switching) return;
@@ -85,6 +125,7 @@ export default function Sidebar({ filter, onFilter, user, onSwitch, onNew, onImp
         {switching && (
           <div className="account-pop" role="menu" aria-label="Switch demo account">
             <p className="account-pop-note">Simulated demo accounts</p>
+            <div className="account-demo-list">
             {users === null && <p className="account-pop-loading">Loading accounts…</p>}
             {users?.map((u) => (
               <button
@@ -104,6 +145,7 @@ export default function Sidebar({ filter, onFilter, user, onSwitch, onNew, onImp
                 {u.id === user.id && <span className="account-current-label">Current</span>}
               </button>
             ))}
+            </div>
           </div>
         )}
         <button
@@ -119,8 +161,43 @@ export default function Sidebar({ filter, onFilter, user, onSwitch, onNew, onImp
           </span>
           <IconChevronDown />
         </button>
-        <p className="account-note">Demo account</p>
+        <button type="button" className="create-demo-trigger" ref={createTrigger} onClick={openCreateDialog} disabled={busy}>
+          <IconPlus /> Create demo account
+        </button>
+        <p className="account-note">Shared demo · no real sign-in</p>
       </div>
+      <dialog
+        className="dialog create-demo-dialog"
+        ref={createDialog}
+        aria-labelledby="create-demo-title"
+        aria-describedby="create-demo-description"
+        onCancel={(event) => { if (creating) event.preventDefault(); }}
+        onClose={() => createTrigger.current?.focus()}
+      >
+        <div className="dialog-head"><h2 id="create-demo-title">Create demo account</h2></div>
+        <p className="dialog-sub" id="create-demo-description">Try Margin from a fresh workspace using a fictional name.</p>
+        <p className="dialog-note">This is a public, shared simulation. Anyone can switch into demo accounts. Do not enter personal information or sensitive documents. No email or password is required.</p>
+        <form className="create-demo-form" onSubmit={submitCreate}>
+          <label htmlFor="demo-account-name">Fictional display name</label>
+          <input
+            id="demo-account-name"
+            ref={nameRef}
+            value={demoName}
+            onChange={(event) => { setDemoName(event.target.value); setCreateError(null); }}
+            placeholder="e.g. Taylor Morgan"
+            autoComplete="off"
+            disabled={creating}
+            required
+            aria-invalid={!!createError}
+            aria-describedby={createError ? 'demo-creation-error' : undefined}
+          />
+          {createError && <p className="field-error" role="alert" id="demo-creation-error">{createError}</p>}
+          <div className="dialog-foot">
+            <button type="button" className="btn btn-secondary" disabled={creating} onClick={() => createDialog.current?.close()}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={creating}>{creating ? 'Creating…' : 'Create and continue'}</button>
+          </div>
+        </form>
+      </dialog>
     </aside>
   );
 }

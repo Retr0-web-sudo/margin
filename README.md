@@ -18,7 +18,7 @@ A lightweight, Google Docs-inspired shared-document editor for creating, renamin
 - Owner-only grants, role changes and revocation; shared editors can read/edit/comment/checkpoint, viewers can read only. Owner-only restoration of saved versions.
 - Presence indicators poll every 15 seconds and show recent activity within 45 seconds, not simultaneous text editing.
 - Document-wide discussion and explicit saved version checkpoints with read-only preview. Restore saves a recovery checkpoint before replacing current content.
-- Owned, All and Shared with me library filters; simulated account switching.
+- Owned, All and Shared with me library filters; simulated account switching and optional demo-account creation using a fictional display name, with synthetic email and a bounded 50-new-account limit. No real authentication.
 - Empty/error states, keyboard-visible focus and a focus-trapped share dialog.
 
 ## Supported file types
@@ -31,7 +31,7 @@ The supported types and limit are shown under the Import file control in the int
 
 ## Demo accounts
 
-There is no production authentication. The server resolves the selected simulated user from an HttpOnly cookie, and the sidebar switches between three seeded accounts. All visitors can select the same accounts and use the same demo database; do not enter private data.
+There is no production authentication. The server resolves the selected simulated user from an HttpOnly cookie, and the sidebar switches between three seeded accounts. All visitors can select the same accounts and use the same demo database; do not enter private data. Reviewers can either use the three seeded demo identities or choose **Create demo account** to create a fictional identity. This is not registration for a private account.
 
 | Account | Email | Purpose |
 |---|---|---|
@@ -90,7 +90,7 @@ Open http://localhost:5173. The web development server proxies API requests to p
 5. Non-owners cannot grant access.
 6. Account-specific library filters correctly include or exclude documents.
 
-The baseline OpenCode run reported six passing database integration tests. The refinement adds four autosave queue tests, five file serialization tests, three API error-boundary tests, six presence/history tests and seventeen collaboration route/migration tests (35 targeted database-free tests). An isolated ephemeral PostgreSQL-compatible test engine also exercised eight actual SQL/HTTP workflows, including upgrade from the original schema, migration repeat safety, viewer permissions, comment/checkpoint and restore behavior. The original six database tests were recorded against the baseline, not rerun using production data.
+The baseline OpenCode run reported six passing database integration tests. The refinement adds four autosave queue tests, five file serialization tests, three API error-boundary tests, six presence/history tests and seventeen collaboration route/migration tests (35 earlier targeted database-free tests). An isolated ephemeral PostgreSQL-compatible test engine also exercised eight actual SQL/HTTP workflows, including upgrade from the original schema, migration repeat safety, viewer permissions, comment/checkpoint and restore behavior. The optional demo-account route adds three database-free tests and one actual isolated SQL/HTTP integration check. The original six database tests were recorded against the baseline, not rerun using production data.
 
 ## Deployment
 
@@ -107,6 +107,14 @@ tests/              Integration tests
 design-kit/         AI-assisted brand and interface references
 screenshots/        Library and editor samples
 ```
+
+## Additional features beyond the assignment’s stretch list
+
+- Document-wide A4, Letter and A5 layouts, font families and text size persisted with content.
+- Serialized autosave, visible progress, failed-save recovery, safe in-app Back navigation and best-effort browser shutdown handling.
+- Plain text export alongside Markdown and browser print-to-PDF, responsive editorial design, keyboard focus and clear validation/error states.
+- Revocable access and role changes, automatic recovery checkpoint before owner restore, explicit view-only mode.
+- Optional fictional demo-account creation alongside ready-to-use seeded identities. Empty Shared with me state returns to All documents rather than suggesting creation of an owned document.
 
 ## Limitations
 

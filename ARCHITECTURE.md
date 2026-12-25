@@ -30,7 +30,7 @@ The owner is implicit in the document's owner_id. Shared access is represented b
 
 ## Simulated identity and access control
 
-The application intentionally uses seeded, simulated accounts rather than real login. A cookie named margin_uid carries the selected user ID; it is HttpOnly and SameSite=Lax, but not a signed production session. New visitors default to the first seeded user. The account switcher can select any seeded identity. This demonstrates authorization rules, but is not a security boundary between real users.
+The application intentionally uses seeded, simulated accounts rather than real login. A cookie named margin_uid carries the selected user ID; it is HttpOnly and SameSite=Lax, but not a signed production session. New visitors default to the first seeded user. The account switcher can select demo identities. Optional account creation accepts a fictional display name, generates an example.test email, inserts the synthetic user under an atomic cap, and selects its identity via the same demo cookie. No password or real email is accepted; this is not production authentication. This demonstrates authorization rules, but is not a security boundary between real users.
 
 Server behavior:
 

@@ -22,7 +22,7 @@ Assessment: Ajaia AI-Native Full Stack Developer
 
 ## Reviewer quick start
 
-1. Open the live URL. No login or payment is required to access the demo. The default simulated identity is Jordan Dale.
+1. Open the live URL. No login or payment is required to access the demo. The default simulated identity is Jordan Dale. Use an existing demo identity or optionally create a fictional demo account; neither is a private authenticated account.
 2. Create a new document rather than overwriting the shared sample. Give it a recognizable non-sensitive title.
 3. Add formatted text, wait for Saved, reload and confirm persistence.
 4. Copy the document URL, open Share and grant Maya Chen editor access.
