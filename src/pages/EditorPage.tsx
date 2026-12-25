@@ -7,101 +7,123 @@ import { IconAlert, IconBack, IconCheck, IconPencil } from '../components/icons'
 import { useSession } from '../App';
 import type { DocDetail, SaveState } from '../types';
 import { errorMessage, initials } from '../utils';
+import { AutosaveQueue } from '../autosave';
 
 const AUTOSAVE_DELAY = 800;
 
 export default function EditorPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, switchAccount } = useSession();
+  const { user } = useSession();
 
   const [doc, setDoc] = useState<DocDetail | null>(null);
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [shareOpen, setShareOpen] = useState(false);
+  const shareTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeShare = useCallback(() => {
+    setShareOpen(false);
+    requestAnimationFrame(() => shareTriggerRef.current?.focus());
+  }, []);
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleValue, setTitleValue] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
 
-  const contentRef = useRef<Record<string, unknown> | null>(null);
-  const dirtyRef = useRef(false);
-  const editCounterRef = useRef(0);
+  const queueRef = useRef<AutosaveQueue | null>(null);
   const timerRef = useRef<number | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   const flush = useCallback(async (): Promise<boolean> => {
-    if (!id || contentRef.current === null) return false;
-    const seenEdits = editCounterRef.current;
-    dirtyRef.current = false;
-    setSaveState('saving');
-    try {
-      await api.updateDocument(id, { content: contentRef.current });
-      if (editCounterRef.current === seenEdits) {
-        setSaveState('saved');
-      } else {
-        dirtyRef.current = true;
-        setSaveState('saving');
-      }
-      return true;
-    } catch {
-      if (editCounterRef.current === seenEdits) setSaveState('error');
-      return false;
-    }
-  }, [id]);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+    return queueRef.current?.flush() ?? true;
+  }, []);
 
-  const scheduleSave = useCallback(() => {
+  function scheduleSave() {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       void flush();
     }, AUTOSAVE_DELAY);
-  }, [flush]);
+  }
 
-  // Load document
+  // Each route owns its own serialized queue, including outstanding writes
+  // when a different document is loaded.
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    let queue: AutosaveQueue | null = null;
     setDoc(null);
     setLoadError(null);
     setSaveState('saved');
-    api
-      .getDocument(id)
-      .then((r) => {
-        if (cancelled) return;
-        setDoc(r.document);
-        contentRef.current = r.document.content;
-        dirtyRef.current = false;
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        const status = err instanceof ApiError ? err.status : 0;
-        setLoadError({ status, message: errorMessage(err) });
+    setLeaving(false);
+    queueRef.current = null;
+    api.getDocument(id).then((r) => {
+      if (cancelled) return;
+      queue = new AutosaveQueue(r.document.content, async (content, keepalive) => {
+        if (keepalive) {
+          // Browser teardown is best-effort. Avoid an independent PATCH
+          // while a previous snapshot is still in flight.
+          const response = await fetch(`/api/documents/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content }),
+            keepalive: true,
+          });
+          if (!response.ok) throw new Error('Could not save document.');
+        } else {
+          await api.updateDocument(id, { content });
+        }
+      }, (state) => {
+        if (!cancelled && queueRef.current === queue) setSaveState(state);
       });
+      queueRef.current = queue;
+      setDoc(r.document);
+    }).catch((err) => {
+      if (cancelled) return;
+      const status = err instanceof ApiError ? err.status : 0;
+      setLoadError({ status, message: errorMessage(err) });
+    });
+
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!queue?.dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const pageHide = () => {
+      if (queue?.dirty) void queue.flush(true);
+    };
+    const onVisibilityChange = () => {
+      // Browser termination can interrupt queued network writes; start
+      // saving on backgrounding rather than promising an unload guarantee.
+      if (document.visibilityState === 'hidden' && queue?.dirty) void queue.flush(true);
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    window.addEventListener('pagehide', pageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       cancelled = true;
-    };
-  }, [id]);
-
-  // Flush pending edits before leaving the page
-  useEffect(() => {
-    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      window.removeEventListener('pagehide', pageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      if (dirtyRef.current && id && contentRef.current !== null) {
-        void fetch(`/api/documents/${id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content: contentRef.current }),
-          keepalive: true,
-        }).catch(() => undefined);
-      }
+      timerRef.current = null;
+      if (queue?.dirty) void queue.flush();
+      if (queueRef.current === queue) queueRef.current = null;
     };
   }, [id]);
 
   function handleContentChange(json: Record<string, unknown>) {
-    contentRef.current = json;
-    editCounterRef.current += 1;
-    dirtyRef.current = true;
-    setSaveState('saving');
+    queueRef.current?.update(json);
     scheduleSave();
+  }
+
+  async function leaveDocument() {
+    if (leaving) return;
+    setLeaving(true);
+    const saved = await flush();
+    if (saved) navigate('/documents');
+    else setLeaving(false); // keep the draft visible and retryable
   }
 
   function startTitleEdit() {
@@ -172,7 +194,7 @@ export default function EditorPage() {
     <div className="app-shell single">
       <header className="ed-header">
         <div className="ed-left">
-          <button className="crumb" onClick={() => navigate('/documents')}>
+          <button className="crumb" onClick={() => void leaveDocument()} disabled={leaving}>
             <IconBack width={16} height={16} /> Documents
           </button>
           <span className="crumb-sep" aria-hidden="true">
@@ -230,7 +252,7 @@ export default function EditorPage() {
               </button>
             )}
           </span>
-          <button className="btn btn-primary" onClick={() => setShareOpen(true)}>
+          <button ref={shareTriggerRef} className="btn btn-primary" onClick={() => setShareOpen(true)}>
             Share
           </button>
           <span className="avatar" title={user.name}>
@@ -242,6 +264,7 @@ export default function EditorPage() {
       <Editor
         key={doc.id}
         initialContent={doc.content}
+        documentTitle={doc.title}
         onChange={handleContentChange}
       />
 
@@ -253,7 +276,7 @@ export default function EditorPage() {
           docTitle={doc.title}
           isOwner={isOwner}
           currentUser={user}
-          onClose={() => setShareOpen(false)}
+          onClose={closeShare}
         />
       )}
     </div>

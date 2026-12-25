@@ -1,113 +1,111 @@
 # Margin
 
-A lightweight, Google Docs-inspired collaborative document editor: create, rename, rich-text edit, autosave, import files, and share with seeded teammates - all backed by real persistence and server-side access control.
+A lightweight, Google Docs-inspired shared-document editor for creating, renaming, formatting, importing and sharing documents with seeded demo teammates. Documents persist in Postgres, with server-side authorization between simulated accounts.
 
-**Live URL:** https://margin-delta-topaz.vercel.app
-**Source:** https://github.com/Retr0-web-sudo/margin
+- Live product: https://margin-delta-topaz.vercel.app
+- Source: https://github.com/Retr0-web-sudo/margin
 
-## What works
+> Assessment demo. All simulated accounts are shared; use non-sensitive test content.
 
-- Create a document, rename it inline (library kebab menu or editor header), edit content in the browser
-- Rich text: bold, italic, underline, H1/H2 headings, bulleted and numbered lists, undo/redo
-- Debounced autosave (800 ms) with visible status: Saving... / Saved / Not saved - Retry; edits are flushed on page unload
-- Save survives full page reload and account switches (verified end to end in a browser and against the live API)
-- File import: .txt and .md become new editable documents, with clear errors for unsupported types and oversized files
-- Sharing: owner grants a seeded user editor access from the Share dialog; shared editors can edit but cannot re-share
-- Owned vs Shared badges plus All / Owned by me / Shared with me filters
-- Server-side access control on every document route: a user who was not shared with gets 403 on read, edit, and people-list, even with a direct URL
-- Seeded demo accounts with a one-click switcher, clearly labeled "Demo account" / "Simulated demo accounts"
-- Empty states, load-error screens (403/404), toasts, focus-trapped dialog, keyboard-visible focus rings
+## Features
+
+- Create and rename documents from the library or editor.
+- Rich-text editing with bold, italic, underline, headings, lists and undo/redo.
+- Debounced autosave (800 ms) with visible Saving, Saved and Not saved / Retry states. Saves are serialized within one editor, failed edits remain dirty, and leaving via Back waits for the queued save. Browser-close flushing remains best effort.
+- Document-wide font family and size, continuous A4/Letter/A5 canvas, plain-text and Markdown downloads, and browser Print / Save as PDF.
+- Persistent document content, with owner and shared-editor access enforced by the server.
+- Import .txt and .md files with clear validation errors.
+- Owner-only sharing with seeded demo teammates; shared editors can read and edit, but cannot grant access.
+- Owned, All and Shared with me library filters; simulated account switching.
+- Empty/error states, keyboard-visible focus and a focus-trapped share dialog.
 
 ## Supported file types
 
-Stated in the UI (sidebar, under "Import file") and here:
+- **.txt**: plain text imported into paragraphs.
+- **.md**: Markdown source imported as literal text; formatting syntax is not parsed into rich text.
+- **Maximum size: 1 MB.** Other extensions, oversized files and malformed requests are rejected.
 
-- **.txt** - imported as plain paragraphs
-- **.md** - imported as plain text paragraphs (Markdown syntax characters are kept as text; heading/bold parsing is not applied)
-- **Maximum size: 1 MB**
-- Any other extension or oversize file is rejected with an explicit error message (e.g. "Only .txt and .md files are supported.", "File is too large. The limit is 1 MB.")
+The supported types and limit are shown under the Import file control in the interface.
 
-## Seeded demo accounts (simulated)
+## Demo accounts
 
-There is no real authentication. The server assigns an `margin_uid` httpOnly cookie; the sidebar switcher moves between three seeded users so reviewers can prove the sharing flows:
+There is no production authentication. The server resolves the selected simulated user from an HttpOnly cookie, and the sidebar switches between three seeded accounts. All visitors can select the same accounts and use the same demo database; do not enter private data.
 
-| Name | Email | Role in the demo |
+| Account | Email | Purpose |
 |---|---|---|
-| Jordan Dale | jordan@example.test | Default owner; owns "Project brief" |
-| Maya Chen | maya@example.test | Share target: grant her access, then switch to her |
-| Alex Rivera | alex@example.test | Never shared: direct URL/API access must be denied |
+| Jordan Dale | jordan@example.test | Default owner |
+| Maya Chen | maya@example.test | Example collaborator |
+| Alex Rivera | alex@example.test | Example unshared user |
+
+Create a fresh document for each demonstration, rather than changing the shared sample.
 
 ## Stack
 
-- **Frontend:** Vite, React 18, TypeScript, Tiptap v2 editor, hand-written CSS from the provided design kit
-- **Backend:** Express (TypeScript), deployed as a single Vercel serverless function
-- **Database:** Neon Postgres (serverless HTTP driver), free tier
-- **Tests:** Vitest + Supertest against the real database
-- **Deployment:** Vercel (frontend + API) - no paid dependencies anywhere
+- Vite, React 18, TypeScript, Tiptap v2 and custom CSS.
+- Express, deployed as a Vercel function.
+- Neon Postgres, via its serverless HTTP driver.
+- Vitest and Supertest access-control tests.
+- Free-tier deployment; reviewers do not need paid software or setup to open the live app.
+
+The design kit was created in a separate AI-assisted naming, branding and UI-design workstream. OpenCode implemented the application from that design guidance.
 
 ## Local setup
 
-Prerequisites: Node.js 20+ and a Postgres database (Neon free tier recommended).
+Prerequisites: Node.js 20+ and a Postgres database. A Neon development database can be used.
 
 ```bash
 npm install
-cp .env.example .env        # then paste your DATABASE_URL
-npm run db:migrate          # create tables
-npm run db:seed             # 3 demo users + sample document
-npm run dev                 # API on :3001, web on :5173 (proxied)
+cp .env.example .env
+# Set DATABASE_URL in .env to your own development database
+npm run db:migrate
+npm run db:seed
+npm run dev
 ```
 
-Open http://localhost:5173. Individual processes: `npm run dev:api`, `npm run dev:web`.
-
-`.env.example` documents the only required variable:
-
-```
-DATABASE_URL=postgresql://user:password@host/database?sslmode=require
-```
+Open http://localhost:5173. The web development server proxies API requests to port 3001. Never commit credentials or use the production database for local experiments.
 
 ## Scripts
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `npm run dev` | API + web together (concurrently) |
-| `npm run dev:api` | Express API on port 3001 |
-| `npm run dev:web` | Vite dev server on 5173, proxies /api to 3001 |
-| `npm run build` | Production build to `dist/` |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | Vitest suite |
-| `npm run db:migrate` | Apply schema |
-| `npm run db:seed` | Seed demo users and sample document |
+| npm run dev | Run both web and API servers |
+| npm run dev:web | Vite on port 5173 |
+| npm run dev:api | Express on port 3001 |
+| npm run build | Production frontend build in dist/ |
+| npm run typecheck | TypeScript typecheck |
+| npm test | Vitest integration suite |
+| npm run db:migrate | Create database schema |
+| npm run db:seed | Seed demo accounts and sample |
 
-## Automated test
+## Automated verification
 
-`npm test` runs `tests/access.test.ts` (6 tests) against the real database, covering the core proof the assignment asks for:
+`tests/access.test.ts` contains six integration tests against the configured database:
 
-1. Owner creates a document
-2. A third user who was not shared with is denied (GET, PATCH, and people-list all return 403)
-3. After the owner shares, the collaborator can read and write rich-text content, and the owner sees it
-4. Re-sharing the same user is idempotent (no duplicate rows)
-5. A non-owner cannot grant access
-6. Library filters show the document only under the right accounts
+1. Owner creates a document.
+2. An unshared user is denied read, edit and people-list access (403).
+3. Owner shares with an editor; the editor reads and updates content, which the owner can reopen.
+4. Re-sharing is idempotent.
+5. Non-owners cannot grant access.
+6. Account-specific library filters correctly include or exclude documents.
 
-## Deployment notes
+The baseline OpenCode run reported six passing database integration tests. The refinement adds three autosave queue tests, five file serialization tests, and three API error-boundary tests, which require no database. Run the six database tests with a separate development database; they create and clean up test data.
 
-- `vercel.json` rewrites `/api/*` to the Express function and falls back to `index.html` for SPA routes
-- The server runs as ESM (`"type": "module"`); relative imports use explicit `.js` extensions so Vercel's Node runtime can resolve them
-- `DATABASE_URL` is set as a Vercel environment variable (production); it is never committed
-- Migration/seed run locally against the same Neon database the live site uses
+## Deployment
 
-## Repository layout
+Vercel serves the Vite build and rewrites API requests to `api/index.ts`. The Express function uses ESM with explicit .js import extensions for Vercel compatibility. Set DATABASE_URL in deployment environment settings; never store it in Git. The database schema and seeded data must be initialized before the service is usable.
+
+## Repository
 
 ```
-api/index.ts        Vercel function entry -> Express app
-server/             Express app, routes, access control, db, migrate, seed
-src/                React app: Library, EditorPage, Editor (Tiptap), ShareDialog, Sidebar
-src/styles.css      Design system built on design-kit/tokens.css
-tests/              Vitest + Supertest access-control suite
-design-kit/         Provided design references (DESIGN.md, tokens, screens)
-screenshots/        Library and editor screenshots
+api/index.ts        Vercel entry
+server/             API, access control, database, seed and migrations
+src/                React interface and editor
+src/styles.css      Application styling
+tests/              Integration tests
+design-kit/         AI-assisted brand and interface references
+screenshots/        Library and editor samples
 ```
 
 ## Limitations
 
-Real-time collaboration, version history, comments, document deletion, export, and paper-size/font controls are intentionally out of scope for the timebox. See `SUBMISSION.md` for the full working / incomplete / next breakdown, `ARCHITECTURE.md` for design decisions, and `AI-WORKFLOW.md` for how AI was used.
+Production authentication, real-time collaboration, cross-tab conflict resolution, deletion, comments, version history, search, word count, rich Markdown import, and .docx/.pdf import are outside scope. Paper selection controls the continuous writing canvas and print paper size, not pagination. Font controls are document-wide. PDF is produced by the browser print dialog, not a standalone converter. See ARCHITECTURE.md, AI-WORKFLOW.md and SUBMISSION.md.
