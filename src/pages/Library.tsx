@@ -110,6 +110,7 @@ export default function Library() {
   }
 
   function startRename(doc: DocSummary) {
+    if (doc.role === 'viewer') return;
     setMenuFor(null);
     setRenamingId(doc.id);
     setRenameValue(doc.title);
@@ -243,7 +244,7 @@ export default function Library() {
                       {doc.title}
                     </button>
                       <span className={`badge ${doc.access}`}>
-                        {doc.access === 'owned' ? 'Owned' : 'Shared'}
+                        {doc.access === 'owned' ? 'Owned' : doc.role === 'viewer' ? 'View only' : 'Shared'}
                       </span>
                     </span>
                   )}
@@ -256,7 +257,7 @@ export default function Library() {
                   {formatWhen(doc.updatedAt)}
                 </span>
                 <span className="doc-actions" role="cell" onClick={(e) => e.stopPropagation()}>
-                  <div className="kebab-wrap">
+                  {doc.role !== 'viewer' && <div className="kebab-wrap">
                     <button
                       className="icon-btn"
                       id={`actions-${doc.id}`}
@@ -281,7 +282,7 @@ export default function Library() {
                         </button>
                       </div>
                     )}
-                  </div>
+                  </div>}
                 </span>
               </div>
             ))}

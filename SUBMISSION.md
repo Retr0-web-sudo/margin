@@ -38,7 +38,8 @@ All visitors can select the same simulated identities in the shared demonstratio
 - Serialized debounced autosave with status and retry; Back waits for pending content. Browser-close flushing is best effort.
 - Persistent document-wide font and paper settings; .txt/.md downloads and print/save PDF through the browser.
 - .txt/.md imports with explicit supported-types hint and validation.
-- Owner grants, shared-editor read/write, owner-only sharing and server-side ACL denial for unshared accounts.
+- Owner grants, role change/revocation, shared-editor read/write, read-only viewer and server-side ACL denial for unshared accounts.
+- Document-wide comments, explicit persistent checkpoints, read-only preview and owner restore (saves recovery checkpoint). Polling-based presence indicators show recent activity, not simultaneous text editing.
 - Simulated users, account switch and filtered document library.
 - Responsive layouts and accessible interface elements, including focus-trapped share dialog and aria-live save status.
 - Recorded OpenCode results: typecheck/build successful; six passing access-control integration tests; browser reload and cross-account editing; production API create/read/update, import and authorization checks.
@@ -51,13 +52,13 @@ These runs are reported in the OpenCode execution log; do not claim fresh person
 - Reliable conflict detection and multi-tab/multiplayer concurrency.
 - Additional import formats (.docx/.pdf) and parsing imported Markdown into formatting.
 - Pagination and selection-level font changes; dedicated document conversion.
-- Real-time collaboration, version history, comments, deletion, search and word count.
+- Simultaneous text coediting, automatic continuous revisions, inline suggestions, document deletion, search and word count.
 
-Refinement verification uses targeted database-free tests and mock browser fixtures; the baseline database tests have not been rerun against the refinement.
+Refinement verification includes 35 targeted tests, eight real SQL/HTTP integration checks against an ephemeral database and mock browser feature flows; the original six DB tests were run against the baseline, not rerun using production data.
 
 ## Next development work
 
-Technical opportunities include secure authentication, version-aware saving, durable recovery, document conversion, pagination and broader ownership management. These are potential follow-up features rather than unsupported claims about reviewer demand.
+Technical opportunities include secure team/workspace authentication, optimistic version-aware saving, durable recovery, project-linked documents for a future Caedis Team integration, document conversion and pagination. These are potential follow-up features rather than unsupported claims about reviewer demand.
 
 **Candidate review required:** John must set his own realistic priorities for another 2–4 hours, explain why they matter and identify actual scope compromises. Complete this section in his own words.
 

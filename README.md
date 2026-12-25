@@ -1,6 +1,6 @@
 # Margin
 
-A lightweight, Google Docs-inspired shared-document editor for creating, renaming, formatting, importing and sharing documents with seeded demo teammates. Documents persist in Postgres, with server-side authorization between simulated accounts.
+A lightweight, Google Docs-inspired shared-document editor for creating, renaming, formatting, importing and sharing, discussing and checkpointing documents with seeded demo teammates. Documents persist in Postgres, with server-side authorization between simulated accounts.
 
 - Live product: https://margin-delta-topaz.vercel.app
 - Source: https://github.com/Retr0-web-sudo/margin
@@ -15,7 +15,9 @@ A lightweight, Google Docs-inspired shared-document editor for creating, renamin
 - Document-wide font family and size, continuous A4/Letter/A5 canvas, plain-text and Markdown downloads, and browser Print / Save as PDF.
 - Persistent document content, with owner and shared-editor access enforced by the server.
 - Import .txt and .md files with clear validation errors.
-- Owner-only sharing with seeded demo teammates; shared editors can read and edit, but cannot grant access.
+- Owner-only grants, role changes and revocation; shared editors can read/edit/comment/checkpoint, viewers can read only. Owner-only restoration of saved versions.
+- Presence indicators poll every 15 seconds and show recent activity within 45 seconds, not simultaneous text editing.
+- Document-wide discussion and explicit saved version checkpoints with read-only preview. Restore saves a recovery checkpoint before replacing current content.
 - Owned, All and Shared with me library filters; simulated account switching.
 - Empty/error states, keyboard-visible focus and a focus-trapped share dialog.
 
@@ -88,11 +90,11 @@ Open http://localhost:5173. The web development server proxies API requests to p
 5. Non-owners cannot grant access.
 6. Account-specific library filters correctly include or exclude documents.
 
-The baseline OpenCode run reported six passing database integration tests. The refinement adds three autosave queue tests, five file serialization tests, and three API error-boundary tests, which require no database. Run the six database tests with a separate development database; they create and clean up test data.
+The baseline OpenCode run reported six passing database integration tests. The refinement adds four autosave queue tests, five file serialization tests, three API error-boundary tests, six presence/history tests and seventeen collaboration route/migration tests (35 targeted database-free tests). An isolated ephemeral PostgreSQL-compatible test engine also exercised eight actual SQL/HTTP workflows, including upgrade from the original schema, migration repeat safety, viewer permissions, comment/checkpoint and restore behavior. The original six database tests were recorded against the baseline, not rerun using production data.
 
 ## Deployment
 
-Vercel serves the Vite build and rewrites API requests to `api/index.ts`. The Express function uses ESM with explicit .js import extensions for Vercel compatibility. Set DATABASE_URL in deployment environment settings; never store it in Git. The database schema and seeded data must be initialized before the service is usable.
+Vercel serves the Vite build and rewrites API requests to `api/index.ts`. The Express function uses ESM with explicit .js import extensions for Vercel compatibility. Set DATABASE_URL in deployment environment settings; never store it in Git. Initialize schema and seed before serving a fresh instance. Production-only Vercel builds run the additive collaboration migration after building the frontend, using the existing database setting. Local and preview builds do not run it automatically; use `npm run db:migrate:collaboration` on an authorized development database. Failed migrations fail the production build. Do not roll back to the legacy editor-only server after viewer grants exist: the older server treats every shared account as an editor.
 
 ## Repository
 
@@ -108,4 +110,4 @@ screenshots/        Library and editor samples
 
 ## Limitations
 
-Production authentication, real-time collaboration, cross-tab conflict resolution, deletion, comments, version history, search, word count, rich Markdown import, and .docx/.pdf import are outside scope. Paper selection controls the continuous writing canvas and print paper size, not pagination. Font controls are document-wide. PDF is produced by the browser print dialog, not a standalone converter. See ARCHITECTURE.md, AI-WORKFLOW.md and SUBMISSION.md.
+Production authentication, simultaneous coediting, cross-tab conflict resolution, document deletion, inline suggestions, automatic revision history, search, word count, rich Markdown import, and .docx/.pdf import remain outside scope. Presence is a polling-based indicator; version history consists of explicit checkpoints, not continuous revision tracking. Paper selection controls the continuous writing canvas and print paper size, not pagination. Font controls are document-wide. PDF is produced by the browser print dialog, not a standalone converter. See ARCHITECTURE.md, AI-WORKFLOW.md and SUBMISSION.md.

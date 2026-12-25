@@ -20,13 +20,13 @@ The same Express application runs locally through `server/local.ts` and on Verce
 
 ## Data model
 
-The schema uses three tables:
+The core schema uses three tables:
 
 - **users**: UUID primary key, name, unique email and creation timestamp.
 - **documents**: UUID, owner foreign key, title, editor content as JSONB, creation and update timestamps.
 - **document_access**: document/user foreign keys, role, grant timestamp and composite primary key.
 
-The owner is implicit in the document's owner_id. Shared access is represented by the access table, allowing an idempotent grant through its composite key. Tiptap content is stored in its native document JSON format to round-trip supported formatting without an intermediate conversion.
+The owner is implicit in the document's owner_id. Shared access is represented by the access table, allowing an idempotent grant through its composite key. Tiptap content is stored in its native document JSON format to round-trip supported formatting without an intermediate conversion. The additive collaboration upgrade adds document_presence (last_seen_at), document_comments (author/body/created_at), and document_versions (immutable checkpoint title/content/editor/created_at). All are document-scoped and reference existing users and documents.
 
 ## Simulated identity and access control
 
@@ -34,14 +34,17 @@ The application intentionally uses seeded, simulated accounts rather than real l
 
 Server behavior:
 
-| Route | Owner | Shared editor | Unshared user |
-|---|---|---|---|
-| GET/PATCH /api/documents/:id | yes | yes | 403 |
-| GET /api/documents/:id/people | yes | yes | 403 |
-| POST /api/documents/:id/share | yes | 403 | 403 |
-| GET /api/documents | owned + granted | owned + granted | excludes ungranted docs |
+| Route/action | Owner | Editor | Viewer | Unshared |
+|---|---|---|---|---|
+| Read document, people, comments, checkpoints | Yes | Yes | Yes | 403 |
+| Edit content/title | Yes | Yes | 403 | 403 |
+| Post comment, save checkpoint | Yes | Yes | 403 | 403 |
+| Presence read/heartbeat | Yes | Yes | Yes | 403 |
+| Grant/change/revoke access | Yes | 403 | 403 | 403 |
+| Restore a checkpoint | Yes | 403 | 403 | 403 |
+| Document library | Owned/granted | Owned/granted | Owned/granted | Ungranted excluded |
 
-Every existing-document route checks the caller's resolved identity and relevant owner/grant relationship. Database queries use parameterized SQL. The six integration tests verify the demo permission matrix, idempotent grants and library filters.
+Every existing-document route checks the caller's resolved identity and relevant owner/grant relationship. Database queries use parameterized SQL. The original six integration tests covered owner/editor/outsider rules, idempotent grants and library filters. The new regression tests extend this matrix to viewers, role mutation/revocation and collaboration routes.
 
 ## Editing and autosave
 
@@ -55,6 +58,10 @@ The Tiptap root document stores allowlisted paper, font family and font size att
 
 Plain text and Markdown serialization run in the browser; the editor's supported structure is converted to appropriate text and Markdown. Print / Save as PDF opens a printable document with the selected paper and font options. The browser's own print dialog produces the PDF; no dedicated PDF conversion service is used.
 
+## Collaboration enhancements
+
+Presence uses a 15-second heartbeat while visible and a 45-second expiry window; the server checks current access. It does not provide CRDTs, simultaneous text updates, or cursor synchronization. Comments are document-wide, plain text (1–2000 characters); no anchored selections or suggestion mode. Owners and editors create explicit checkpoints from the server's persisted document; the UI flushes current edits first. Owner restore runs atomically, locking the row, recording the previous state as a recovery checkpoint, then replacing title/content. The viewer role is enforced in the client and server. Revocation and role downgrades are server checked; edit SQL includes permission conditions. Cross-editor/version conflicts still require optimistic revision checks.
+
 ## Import
 
 The browser reads a selected .txt or .md file as text. The server validates filename extension, text payload and UTF-8 byte size (1 MB), derives a title, creates editor paragraphs from lines and stores a document owned by the selected user. Markdown syntax is preserved as text rather than rendered into formatting. The browser validation provides feedback; server validation enforces the limit independently of it.
@@ -63,14 +70,14 @@ The browser reads a selected .txt or .md file as text. The server validates file
 
 Vercel routes /api/* to the serverless Express function and non-API routes to the SPA. The server code uses ESM with explicit .js import extensions to satisfy runtime resolution. OpenCode logs record two deployment failures corrected by the ESM package declaration and explicit extensions, followed by a successful deployment and endpoint verification.
 
-Neon supplies PostgreSQL through a serverless HTTP driver. Migrations and seed are standalone scripts. The production database secret is configured as an environment variable, not a source-code value.
+Neon supplies PostgreSQL through a serverless HTTP driver. Migrations and seed are standalone scripts. The production database secret is configured as an environment variable, not a source-code value. The collaboration migration is additive and transactional with an advisory lock; production Vercel builds execute it after the frontend build, and abort if it fails. The old editor-only server must not be restored after viewer access has been granted, because it did not differentiate viewer and editor.
 
 ## Limitations and technical follow-up
 
 - Server-side ACLs are a demo under simulated authentication; genuine identity management and tenant isolation are not implemented.
-- Realtime collaboration, conflict detection/version history, comments, deletion, and revocation UI are outside scope.
+- Simultaneous coediting, conflict detection, continuous automatic revisions, inline suggestions, and document deletion are outside scope. Explicit checkpoints and document-wide comments are implemented.
 - Markdown import preserves syntax as text; DOCX and PDF import are not supported.
 - A single editor serializes saves, but cross-tab version conflicts and durable offline recovery remain unsolved.
 - API async rejection handling, malformed cookies, oversize JSON errors and no-store response headers strengthen demo boundaries without changing the database schema.
 
-Possible next steps: authenticated sessions and tenant isolation, optimistic version checks, durable save recovery, access revocation and format conversion.
+Possible next steps: authenticated team/workspace identities and tenant isolation, optimistic version checks, durable save recovery, document-to-project links (Caedis Team concept), and format conversion.

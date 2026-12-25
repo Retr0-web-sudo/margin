@@ -1,4 +1,4 @@
-import type { DocDetail, DocSummary, Person, User } from './types';
+import type { Comment, DocDetail, DocSummary, DocumentRole, Person, User } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -59,11 +59,15 @@ export const api = {
 
   people: (id: string) => request<{ people: Person[] }>(`/api/documents/${id}/people`),
 
-  share: (id: string, userId: string) =>
+  share: (id: string, userId: string, role: Exclude<DocumentRole, 'owner'> = 'editor') =>
     request<{ people: Person[] }>(`/api/documents/${id}/share`, {
       method: 'POST',
-      body: JSON.stringify({ userId }),
+      body: JSON.stringify({ userId, role }),
     }),
+
+  comments: (id: string) => request<{ comments: Comment[] }>(`/api/documents/${id}/comments`),
+  addComment: (id: string, body: string) => request<{ comment: Comment }>(`/api/documents/${id}/comments`, { method: 'POST', body: JSON.stringify({ body }) }),
+  revokeShare: (id: string, userId: string) => request<{ people: Person[] }>(`/api/documents/${id}/share/${userId}`, { method: 'DELETE' }),
 
   importFile: (filename: string, text: string) =>
     request<{ document: DocDetail }>('/api/import', {

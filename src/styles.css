@@ -491,3 +491,15 @@ h1,h2,h3,p { margin-top:0; }
   .dialog { padding:22px 18px 20px; border-radius:12px; }
 }
 
+
+/* Collaboration controls remain readable on narrow document headers. */
+.ed-header .ed-title-readonly { cursor: default; }
+.ed-header .ed-title-readonly:hover { background: transparent; }
+.ed-right .ed-collab-btn { white-space: nowrap; min-width:0; padding-inline:10px; }
+.ed-right .btn-quiet { color: var(--margin-muted); border: 1px solid var(--margin-border); background: transparent; }
+.ed-right .btn-quiet:hover { background: var(--margin-subtle); color: var(--margin-ink); }
+@media(max-width: 740px) {
+ .ed-right { flex-wrap: wrap; justify-content: flex-start; gap:6px; }
+ .ed-right .ed-collab-btn { min-height:36px; padding-inline:9px; }
+ .ed-right .avatar { margin-left:auto; }
+}
