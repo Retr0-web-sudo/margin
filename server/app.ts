@@ -1,29 +1,21 @@
 import './env.js';
 import express, { NextFunction, Request, Response } from 'express';
 import { sql } from './db.js';
+import { UUID_RE, loadDocRow, loadPeople, roleFor, toDetail, type DocumentRole, type DocDetail, type User } from './access.js';
+import { registerCollaborationRoutes, isMigrationPending } from './collaboration.js';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SESSION_COOKIE = 'margin_uid';
 const MAX_TITLE = 200;
 const MAX_IMPORT_BYTES = 1024 * 1024; // 1 MB
 
-type User = { id: string; name: string; email: string };
 type DocSummary = {
   id: string;
   title: string;
   owner: User;
   updatedAt: string;
   access: 'owned' | 'shared';
+  role: DocumentRole;
 };
-type DocDetail = {
-  id: string;
-  title: string;
-  content: unknown;
-  owner: User;
-  updatedAt: string;
-  role: 'owner' | 'editor';
-};
-type Person = { user: User; role: 'owner' | 'editor' };
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -99,57 +91,6 @@ function isDocContent(value: unknown): value is Record<string, unknown> {
   );
 }
 
-async function loadDocRow(docId: string) {
-  const rows = (await sql`
-    SELECT d.id, d.owner_id, d.title, d.content, d.updated_at,
-           u.name AS owner_name, u.email AS owner_email
-    FROM documents d
-    JOIN users u ON u.id = d.owner_id
-    WHERE d.id = ${docId}
-  `) as Array<{
-    id: string;
-    owner_id: string;
-    title: string;
-    content: unknown;
-    updated_at: string;
-    owner_name: string;
-    owner_email: string;
-  }>;
-  return rows[0];
-}
-
-function toDetail(
-  row: NonNullable<Awaited<ReturnType<typeof loadDocRow>>>,
-  viewerId: string
-): DocDetail {
-  return {
-    id: row.id,
-    title: row.title,
-    content: row.content,
-    owner: { id: row.owner_id, name: row.owner_name, email: row.owner_email },
-    updatedAt: String(row.updated_at),
-    role: row.owner_id === viewerId ? 'owner' : 'editor',
-  };
-}
-
-async function loadPeople(docId: string): Promise<Person[]> {
-  const rows = (await sql`
-    SELECT u.id, u.name, u.email, 'owner' AS role
-    FROM documents d
-    JOIN users u ON u.id = d.owner_id
-    WHERE d.id = ${docId}
-    UNION ALL
-    SELECT u.id, u.name, u.email, a.role
-    FROM document_access a
-    JOIN users u ON u.id = a.user_id
-    WHERE a.document_id = ${docId}
-  `) as Array<{ id: string; name: string; email: string; role: string }>;
-  return rows.map((r) => ({
-    user: { id: r.id, name: r.name, email: r.email },
-    role: r.role === 'owner' ? 'owner' : 'editor',
-  }));
-}
-
 // Express 4 does not forward rejected promises from async route handlers.
 // Keep database/route failures within the existing JSON error boundary.
 function asyncRoute(handler: (req: Request, res: Response, next: NextFunction) => Promise<unknown>): express.RequestHandler {
@@ -218,14 +159,12 @@ export function createApp(): express.Express {
     const rows = (await sql`
       SELECT d.id, d.title, d.updated_at, d.owner_id,
              u.name AS owner_name, u.email AS owner_email,
-             (d.owner_id = ${uid}) AS is_owner
+             (d.owner_id = ${uid}) AS is_owner,
+             CASE WHEN d.owner_id = ${uid} THEN 'owner' ELSE a.role END AS role
       FROM documents d
       JOIN users u ON u.id = d.owner_id
-      WHERE d.owner_id = ${uid}
-         OR EXISTS (
-           SELECT 1 FROM document_access a
-           WHERE a.document_id = d.id AND a.user_id = ${uid}
-         )
+      LEFT JOIN document_access a ON a.document_id = d.id AND a.user_id = ${uid}
+      WHERE d.owner_id = ${uid} OR a.user_id IS NOT NULL
       ORDER BY d.updated_at DESC
     `) as Array<{
       id: string;
@@ -235,6 +174,7 @@ export function createApp(): express.Express {
       owner_name: string;
       owner_email: string;
       is_owner: boolean;
+      role: DocumentRole;
     }>;
 
     const documents: DocSummary[] = rows
@@ -244,6 +184,7 @@ export function createApp(): express.Express {
         owner: { id: r.owner_id, name: r.owner_name, email: r.owner_email },
         updatedAt: String(r.updated_at),
         access: r.is_owner ? ('owned' as const) : ('shared' as const),
+        role: r.role,
       }))
       .filter((d) => filter === 'all' || (filter === 'owned' ? d.access === 'owned' : d.access === 'shared'));
 
@@ -288,16 +229,12 @@ export function createApp(): express.Express {
       return;
     }
     const uid = req.userId!;
-    if (row.owner_id !== uid) {
-      const access = (await sql`
-        SELECT 1 FROM document_access WHERE document_id = ${docId} AND user_id = ${uid}
-      `) as unknown[];
-      if (access.length === 0) {
-        res.status(403).json({ error: 'You do not have access to this document.' });
-        return;
-      }
+    const role = await roleFor(row, uid);
+    if (!role) {
+      res.status(403).json({ error: 'You do not have access to this document.' });
+      return;
     }
-    res.json({ document: toDetail(row, uid) });
+    res.json({ document: toDetail(row, role) });
   }));
 
   app.patch('/api/documents/:id', requireUser, asyncRoute(async (req, res) => {
@@ -333,33 +270,40 @@ export function createApp(): express.Express {
       res.status(404).json({ error: 'Document not found.' });
       return;
     }
-    if (row.owner_id !== uid) {
-      const access = (await sql`
-        SELECT 1 FROM document_access WHERE document_id = ${docId} AND user_id = ${uid}
-      `) as unknown[];
-      if (access.length === 0) {
-        res.status(403).json({ error: 'You do not have access to this document.' });
-        return;
-      }
+    const role = await roleFor(row, uid);
+    if (!role) {
+      res.status(403).json({ error: 'You do not have access to this document.' });
+      return;
+    }
+    if (role === 'viewer') {
+      res.status(403).json({ error: 'Viewers cannot edit documents.' });
+      return;
     }
 
     let updated: Array<{ updated_at: string }> = [];
     if (hasTitle && hasContent) {
       updated = (await sql`
         UPDATE documents SET title = ${title}, content = ${JSON.stringify(req.body.content)}::jsonb, updated_at = now()
-        WHERE id = ${docId} RETURNING updated_at
+        WHERE id = ${docId} AND (owner_id = ${uid} OR EXISTS (
+          SELECT 1 FROM document_access a WHERE a.document_id = ${docId} AND a.user_id = ${uid} AND a.role = 'editor'
+        )) RETURNING updated_at
       `) as Array<{ updated_at: string }>;
     } else if (hasTitle) {
       updated = (await sql`
         UPDATE documents SET title = ${title}, updated_at = now()
-        WHERE id = ${docId} RETURNING updated_at
+        WHERE id = ${docId} AND (owner_id = ${uid} OR EXISTS (
+          SELECT 1 FROM document_access a WHERE a.document_id = ${docId} AND a.user_id = ${uid} AND a.role = 'editor'
+        )) RETURNING updated_at
       `) as Array<{ updated_at: string }>;
     } else {
       updated = (await sql`
         UPDATE documents SET content = ${JSON.stringify(req.body.content)}::jsonb, updated_at = now()
-        WHERE id = ${docId} RETURNING updated_at
+        WHERE id = ${docId} AND (owner_id = ${uid} OR EXISTS (
+          SELECT 1 FROM document_access a WHERE a.document_id = ${docId} AND a.user_id = ${uid} AND a.role = 'editor'
+        )) RETURNING updated_at
       `) as Array<{ updated_at: string }>;
     }
+    if (!updated[0]) { res.status(403).json({ error: 'You no longer have edit access.' }); return; }
     res.json({ updatedAt: String(updated[0].updated_at) });
   }));
 
@@ -375,14 +319,10 @@ export function createApp(): express.Express {
       return;
     }
     const uid = req.userId!;
-    if (row.owner_id !== uid) {
-      const access = (await sql`
-        SELECT 1 FROM document_access WHERE document_id = ${docId} AND user_id = ${uid}
-      `) as unknown[];
-      if (access.length === 0) {
-        res.status(403).json({ error: 'You do not have access to this document.' });
-        return;
-      }
+    const role = await roleFor(row, uid);
+    if (!role) {
+      res.status(403).json({ error: 'You do not have access to this document.' });
+      return;
     }
     res.json({ people: await loadPeople(docId) });
   }));
@@ -413,13 +353,41 @@ export function createApp(): express.Express {
       res.status(400).json({ error: 'The owner already has access.' });
       return;
     }
-    await sql`
-      INSERT INTO document_access (document_id, user_id, role)
-      VALUES (${docId}, ${target.id}, 'editor')
-      ON CONFLICT DO NOTHING
-    `;
+    const role = req.body?.role === undefined ? 'editor' : req.body.role;
+    if (role !== 'editor' && role !== 'viewer') {
+      res.status(400).json({ error: 'Role must be editor or viewer.' });
+      return;
+    }
+    try {
+      await sql`
+        INSERT INTO document_access (document_id, user_id, role)
+        VALUES (${docId}, ${target.id}, ${role})
+        ON CONFLICT (document_id, user_id) DO UPDATE SET role = EXCLUDED.role
+      `;
+    } catch (err) {
+      if (role === 'viewer' && isMigrationPending(err, true)) {
+        res.status(503).json({ error: 'Viewer sharing is unavailable until the database migration is applied.' });
+        return;
+      }
+      throw err;
+    }
     res.json({ people: await loadPeople(docId) });
   }));
+
+  app.delete('/api/documents/:id/share/:userId', requireUser, asyncRoute(async (req, res) => {
+    const { id: docId, userId: targetId } = req.params;
+    if (!UUID_RE.test(docId) || !UUID_RE.test(targetId)) {
+      res.status(404).json({ error: 'Document or person not found.' }); return;
+    }
+    const row = await loadDocRow(docId);
+    if (!row) { res.status(404).json({ error: 'Document not found.' }); return; }
+    if (row.owner_id !== req.userId) { res.status(403).json({ error: 'Only the document owner can revoke access.' }); return; }
+    if (targetId === row.owner_id) { res.status(400).json({ error: 'Owner access cannot be revoked.' }); return; }
+    await sql`DELETE FROM document_access WHERE document_id = ${docId} AND user_id = ${targetId}`;
+    res.json({ people: await loadPeople(docId) });
+  }));
+
+  registerCollaborationRoutes(app, requireUser, asyncRoute);
 
   app.post('/api/import', requireUser, asyncRoute(async (req, res) => {
     const filename = req.body?.filename;

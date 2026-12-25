@@ -71,3 +71,18 @@ describe('serialized autosave', () => {
     expect(keepalive).toEqual([false]);
   });
 });
+
+it('adopts a restored server snapshot only after a successful save', async () => {
+  const writes: Record<string, unknown>[] = [];
+  const queue = new AutosaveQueue({ text: 'start' }, async content => { writes.push(content); }, () => {});
+  queue.update({ text: 'draft' });
+  expect(() => queue.replacePersisted({ text: 'restored' })).toThrow();
+  expect(await queue.flush()).toBe(true);
+  queue.replacePersisted({ text: 'restored' });
+  expect(queue.dirty).toBe(false);
+  expect(await queue.flush()).toBe(true);
+  expect(writes).toEqual([{ text: 'draft' }]);
+  queue.update({ text: 'new edit' });
+  expect(await queue.flush()).toBe(true);
+  expect(writes.at(-1)).toEqual({ text: 'new edit' });
+});

@@ -22,6 +22,12 @@ John described his wider working method explicitly: he uses AI as a sounding boa
 
 This echoes his other projects: Sage's context and orchestration design, Quarry's emphasis on working under hardware constraints, and Caedis's modular product organization. They illustrate a preference for systems that serve a purpose under constraints rather than adding features merely for appearance. These connections are grounded in his stated project direction and work history, not claims about independent authorship of particular Margin code.
 
+## Product rationale: connection to Caedis Team
+
+During final review, John explicitly identified Caedis Team as the product context he wants to use in his defense. Margin is a standalone proof of the kind of document editor that could later sit alongside project tasks, team members, shared knowledge and AI-assisted work in Caedis Team. A document such as a brief or meeting note should be associated with its project and available only to authorized workspace members. That intended use makes dependable persistence, explicit ownership and access checks more important than adding real-time editing under the assessment's time constraints.
+
+For a future integration, real identities, team/workspace-scoped permissions, optimistic revision checks, version history, and linking documents to project context would come first. This is a proposed product direction, not an existing Caedis integration, real authentication system, or implemented document collaboration service.
+
 ## OpenCode implementation and engineering decisions
 
 OpenCode generated the application scaffold, Express API, database schema and seed, frontend routes, Tiptap editor, autosave, sharing interface, tests and deployment configuration.
@@ -49,10 +55,16 @@ After the deployed baseline, Dot reviewed the repo and coordinated separate engi
 
 The refinement’s targeted tests cover serialized saves and failed-save recovery, file serialization, and API error boundaries; typecheck and build are also checked. The original six database-backed test results apply to the deployed baseline, not a new database test run.
 
+## Timeboxed enhancements and review
+
+After verifying the core and export, John directed a second, 30-minute stretch pass for the remaining optional features and asked for a more distinctive UI. The engineering/UI work was split again: additive database/API work, comments and role controls, presence and checkpoint UI, and integration/visual refinement. The implementation deliberately uses recent-activity indicators rather than claiming real-time text collaboration, document-level comments rather than suggestion/selection support, and explicit checkpoints rather than automatic continuous history. A role upgrade supports viewer/editor grants, changes and revocation.
+
+The second refinement passed a TypeScript build, 35 targeted tests (including the new ACL and collaboration regressions), eight actual SQL integration checks in an ephemeral PostgreSQL-compatible database, and local mocked browser checks for comments, role controls, checkpoints, restore and viewer restrictions. No production database was used for automated test fixtures. The final deployed behavior must be checked separately.
+
 ## Candidate-owned reflection
 
 Before submission, John should review this note, add what he personally inspected or repeated, and describe the useful and less useful assistance and his own next priorities. He should not claim to have independently originated agent recommendations or rerun tests he did not personally run.
 
 ## Scope limitations
 
-No real authentication, realtime collaboration, cross-editor conflict detection, durable offline recovery, version history, comments, document deletion, search, word count, or DOCX/PDF import. PDF export is through browser print; Markdown input remains literal. Layout controls are document-wide and do not provide page-break editing.
+No real authentication, simultaneous coediting, cross-editor conflict detection, durable offline recovery, continuous automatic revision history, inline comments/suggestions, document deletion, search, word count, or DOCX/PDF import. Explicit checkpoints and document-wide comments are implemented. PDF export is through browser print; Markdown input remains literal. Layout controls are document-wide and do not provide page-break editing.

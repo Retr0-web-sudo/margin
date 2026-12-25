@@ -3,10 +3,13 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import Editor from '../components/Editor';
 import ShareDialog from '../components/ShareDialog';
+import CommentsPanel from '../components/CommentsPanel';
+import PresenceIndicator from '../components/PresenceIndicator';
+import VersionHistoryDialog from '../components/VersionHistoryDialog';
 import { IconAlert, IconBack, IconCheck, IconPencil } from '../components/icons';
 import { useSession } from '../App';
 import type { DocDetail, SaveState } from '../types';
-import { errorMessage, initials } from '../utils';
+import { errorMessage } from '../utils';
 import { AutosaveQueue } from '../autosave';
 
 const AUTOSAVE_DELAY = 800;
@@ -20,6 +23,13 @@ export default function EditorPage() {
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [shareOpen, setShareOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [editorRevision, setEditorRevision] = useState(0);
+  const commentsTriggerRef = useRef<HTMLButtonElement>(null);
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeComments = useCallback(() => { setCommentsOpen(false); requestAnimationFrame(() => commentsTriggerRef.current?.focus()); }, []);
+  const closeHistory = useCallback(() => { setHistoryOpen(false); requestAnimationFrame(() => historyTriggerRef.current?.focus()); }, []);
   const shareTriggerRef = useRef<HTMLButtonElement>(null);
   const closeShare = useCallback(() => {
     setShareOpen(false);
@@ -57,6 +67,10 @@ export default function EditorPage() {
     setLoadError(null);
     setSaveState('saved');
     setLeaving(false);
+    setShareOpen(false);
+    setCommentsOpen(false);
+    setHistoryOpen(false);
+    setTitleEditing(false);
     queueRef.current = null;
     api.getDocument(id).then((r) => {
       if (cancelled) return;
@@ -77,7 +91,7 @@ export default function EditorPage() {
       }, (state) => {
         if (!cancelled && queueRef.current === queue) setSaveState(state);
       });
-      queueRef.current = queue;
+      queueRef.current = r.document.role === 'viewer' ? null : queue;
       setDoc(r.document);
     }).catch((err) => {
       if (cancelled) return;
@@ -114,7 +128,8 @@ export default function EditorPage() {
   }, [id]);
 
   function handleContentChange(json: Record<string, unknown>) {
-    queueRef.current?.update(json);
+    if (doc?.role === 'viewer' || !queueRef.current) return;
+    queueRef.current.update(json);
     scheduleSave();
   }
 
@@ -127,14 +142,14 @@ export default function EditorPage() {
   }
 
   function startTitleEdit() {
-    if (!doc) return;
+    if (!doc || doc.role === 'viewer') return;
     setTitleValue(doc.title);
     setTitleError(null);
     setTitleEditing(true);
   }
 
   async function commitTitle() {
-    if (!doc) return;
+    if (!doc || doc.role === 'viewer') return;
     const title = titleValue.trim();
     if (!title || title.length > 200) {
       setTitleError('Title must be 1-200 characters.');
@@ -189,6 +204,7 @@ export default function EditorPage() {
   }
 
   const isOwner = doc.role === 'owner';
+  const canEdit = doc.role !== 'viewer';
 
   return (
     <div className="app-shell single">
@@ -200,7 +216,7 @@ export default function EditorPage() {
           <span className="crumb-sep" aria-hidden="true">
             /
           </span>
-          {titleEditing ? (
+          {canEdit && titleEditing ? (
             <span className="title-edit">
               <input
                 autoFocus
@@ -220,19 +236,19 @@ export default function EditorPage() {
               />
               {titleError && <span className="field-error below">{titleError}</span>}
             </span>
-          ) : (
+          ) : canEdit ? (
             <button className="ed-title" onClick={startTitleEdit} title="Rename document">
               <span className="ed-title-text">{doc.title}</span>
               <IconPencil width={14} height={14} className="ed-title-pencil" />
             </button>
-          )}
+          ) : <span className="ed-title ed-title-readonly"><span className="ed-title-text">{doc.title}</span></span>}
           <span className={`badge ${isOwner ? 'owned' : 'shared'}`}>
-            {isOwner ? 'Owned' : 'Shared'}
+            {isOwner ? 'Owned' : canEdit ? 'Shared' : 'View only'}
           </span>
         </div>
 
         <div className="ed-right">
-          <span
+          {canEdit && <span
             className={`save-state ${saveState}`}
             aria-live="polite"
             role={saveState === 'error' ? 'alert' : 'status'}
@@ -251,32 +267,51 @@ export default function EditorPage() {
                 <IconAlert width={14} height={14} /> Not saved — Retry
               </button>
             )}
-          </span>
+          </span>}
+          <PresenceIndicator docId={doc.id} currentUser={user} />
+          <button className="btn btn-quiet ed-collab-btn" ref={historyTriggerRef} onClick={() => setHistoryOpen(true)} disabled={titleEditing}>History</button>
+          <button className="btn btn-quiet ed-collab-btn" ref={commentsTriggerRef} onClick={() => setCommentsOpen(true)}>Comments</button>
           <button ref={shareTriggerRef} className="btn btn-primary" onClick={() => setShareOpen(true)}>
-            Share
+            {isOwner ? 'Share' : 'People'}
           </button>
-          <span className="avatar" title={user.name}>
-            {initials(user.name)}
-          </span>
         </div>
       </header>
 
       <Editor
-        key={doc.id}
+        key={`${doc.id}:${editorRevision}`}
         initialContent={doc.content}
         documentTitle={doc.title}
+        readOnly={!canEdit}
         onChange={handleContentChange}
       />
 
-      <footer className="ed-foot">Editing • Demo workspace</footer>
+      <footer className="ed-foot">{canEdit ? "Editing" : "Viewing"} • Demo workspace</footer>
 
       {shareOpen && (
         <ShareDialog
           docId={doc.id}
           docTitle={doc.title}
           isOwner={isOwner}
+          currentUserRole={doc.role}
           currentUser={user}
           onClose={closeShare}
+        />
+      )}
+      {commentsOpen && <CommentsPanel docId={doc.id} role={doc.role} onClose={closeComments} />}
+      {historyOpen && (
+        <VersionHistoryDialog
+          docId={doc.id}
+          isOwner={isOwner}
+          canEdit={canEdit}
+          documentTitle={doc.title}
+          onClose={closeHistory}
+          flush={flush}
+          onRestore={(restored) => {
+            queueRef.current?.replacePersisted(restored.content);
+            setDoc(restored);
+            setEditorRevision((n) => n + 1);
+            setSaveState('saved');
+          }}
         />
       )}
     </div>

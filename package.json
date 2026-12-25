@@ -3,17 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Margin — a lightweight shared-document workspace (Ajaia AI-Native Assessment)",
+  "description": "Margin \u2014 a lightweight shared-document workspace (Ajaia AI-Native Assessment)",
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "tsx watch server/local.ts",
     "dev:web": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/production-migrate.mjs",
     "preview": "vite preview",
     "db:migrate": "tsx server/migrate.ts",
     "db:seed": "tsx server/seed.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:migrate:collaboration": "tsx server/migrateCollaboration.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
@@ -45,4 +46,3 @@
     "esbuild@0.25.12": true
   }
 }
-

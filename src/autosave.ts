@@ -16,6 +16,14 @@ export class AutosaveQueue {
 
   get dirty() { return this.revision !== this.persistedRevision; }
 
+  /** Adopt a server-confirmed restored snapshot after the current queue was flushed. */
+  replacePersisted(content: Content) {
+    if (this.pending || this.dirty) throw new Error('Finish the pending save before replacing the document.');
+    this.latest = content;
+    this.revision = this.persistedRevision = 0;
+    this.status('saved');
+  }
+
   update(content: Content) {
     this.latest = content;
     this.revision += 1;

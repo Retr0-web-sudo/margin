@@ -1,5 +1,5 @@
 import { useEditor, EditorContent, type Editor as TiptapEditor } from '@tiptap/react';
-import { useState, type ReactNode, type CSSProperties } from 'react';
+import { useEffect, useState, type ReactNode, type CSSProperties } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -15,6 +15,7 @@ import {
 type Props = {
   initialContent: Record<string, unknown>;
   documentTitle: string;
+  readOnly?: boolean;
   onChange: (json: Record<string, unknown>) => void;
 };
 
@@ -24,7 +25,7 @@ function styleValue(editor: TiptapEditor): string {
   return 'p';
 }
 
-export default function Editor({ initialContent, documentTitle, onChange }: Props) {
+export default function Editor({ initialContent, documentTitle, readOnly = false, onChange }: Props) {
   const [exportError, setExportError] = useState<string | null>(null);
   const editor = useEditor({
     extensions: [
@@ -36,19 +37,23 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
       Placeholder.configure({ placeholder: 'Start writing…' }),
     ],
     content: initialContent,
+    editable: !readOnly,
     editorProps: {
       attributes: {
         class: 'paper-body',
         'aria-label': 'Document content',
         role: 'textbox',
         'aria-multiline': 'true',
+        'aria-readonly': String(readOnly),
         spellcheck: 'true',
       },
     },
     onUpdate: ({ editor: e }) => {
-      onChange(e.getJSON() as Record<string, unknown>);
+      if (!readOnly) onChange(e.getJSON() as Record<string, unknown>);
     },
   });
+
+  useEffect(() => { editor?.setEditable(!readOnly, false); }, [editor, readOnly]);
 
   if (!editor) {
     return <div className="paper-body" role="status">Loading editor…</div>;
@@ -56,7 +61,7 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
 
   const layout = documentLayout(editor.state.doc.attrs);
   const setLayout = (key: 'paperSize' | 'fontFamily' | 'fontSize', value: string | number) => {
-    if (editor.state.doc.attrs[key] !== value) {
+    if (!readOnly && editor.state.doc.attrs[key] !== value) {
       editor.view.dispatch(editor.state.tr.setDocAttribute(key, value));
     }
   };
@@ -75,6 +80,7 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
   }
 
   const onStyleChange = (value: string) => {
+    if (readOnly) return;
     const chain = editor.chain().focus();
     if (value === 'h1') chain.setHeading({ level: 1 }).run();
     else if (value === 'h2') chain.setHeading({ level: 2 }).run();
@@ -95,7 +101,7 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
       aria-label={label}
       title={label}
       aria-pressed={active}
-      disabled={disabled}
+      disabled={readOnly || disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
     >
@@ -111,7 +117,7 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
           className="tb-btn"
           aria-label="Undo"
           title="Undo (Ctrl+Z)"
-          disabled={!editor.can().undo()}
+          disabled={readOnly || !editor.can().undo()}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => editor.chain().focus().undo().run()}
         >
@@ -122,7 +128,7 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
           className="tb-btn"
           aria-label="Redo"
           title="Redo (Ctrl+Shift+Z)"
-          disabled={!editor.can().redo()}
+          disabled={readOnly || !editor.can().redo()}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => editor.chain().focus().redo().run()}
         >
@@ -137,6 +143,7 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
         <select
           id="tb-style"
           className="tb-style"
+          disabled={readOnly}
           value={styleValue(editor)}
           onChange={(e) => onStyleChange(e.target.value)}
         >
@@ -187,21 +194,21 @@ export default function Editor({ initialContent, documentTitle, onChange }: Prop
         )}
         <span className="tb-divider" aria-hidden="true" />
         <label className="sr-only" htmlFor="tb-paper">Paper size</label>
-        <select id="tb-paper" className="tb-style tb-layout" title="Paper size (continuous document canvas)"
+        <select disabled={readOnly} id="tb-paper" className="tb-style tb-layout" title="Paper size (continuous document canvas)"
           value={layout.paperSize} onChange={(e) => setLayout('paperSize', e.target.value)}>
           {PAPER_SIZES.map((size) => <option key={size} value={size}>
             {size === 'a4' ? 'A4' : size === 'letter' ? 'Letter' : 'A5'}
           </option>)}
         </select>
         <label className="sr-only" htmlFor="tb-font">Document font</label>
-        <select id="tb-font" className="tb-style tb-font" title="Document-wide typeface"
+        <select disabled={readOnly} id="tb-font" className="tb-style tb-font" title="Document-wide typeface"
           value={layout.fontFamily} onChange={(e) => setLayout('fontFamily', e.target.value)}>
           {FONT_FAMILIES.map((family) => <option key={family} value={family}>
             {{ serif: 'Georgia', sans: 'System sans', mono: 'Monospace', arial: 'Arial', times: 'Times New Roman' }[family]}
           </option>)}
         </select>
         <label className="sr-only" htmlFor="tb-font-size">Document text size</label>
-        <select id="tb-font-size" className="tb-style tb-layout" title="Document-wide base text size"
+        <select disabled={readOnly} id="tb-font-size" className="tb-style tb-layout" title="Document-wide base text size"
           value={layout.fontSize} onChange={(e) => setLayout('fontSize', Number(e.target.value))}>
           {FONT_SIZES.map((size) => <option key={size} value={size}>{size} px</option>)}
         </select>
