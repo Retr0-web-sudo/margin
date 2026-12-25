@@ -1,67 +1,70 @@
-# SUBMISSION.md - Margin
+# Margin — Submission Index
 
-Candidate: John Kwami Lemawu Gomashie (gomashieprince222@gmail.com)
-Assignment: Ajaia LLC - AI-Native Full Stack Developer
+Candidate: John Kwami Lemawu Gomashie
+Assessment: Ajaia AI-Native Full Stack Developer
 
-## What is included in this folder
+> Candidate: confirm the deployed revision and complete the walkthrough and personal reflection before submitting.
 
-| Deliverable | Location |
+## Deliverables
+
+| Deliverable | Location/status |
 |---|---|
-| Source code | This repository (also: https://github.com/Retr0-web-sudo/margin) |
-| README with setup/run instructions | `README.md` |
-| Architecture note | `ARCHITECTURE.md` |
-| AI workflow note | `AI-WORKFLOW.md` |
-| This submission index | `SUBMISSION.md` |
-| Live product URL | https://margin-delta-topaz.vercel.app |
-| Walkthrough video URL | `VIDEO-URL.txt` (link inside) |
-| Screenshots | `screenshots/library.png`, `screenshots/editor.png` |
-| Design references provided with the brief | `design-kit/` |
+| Source code | https://github.com/Retr0-web-sudo/margin |
+| Live application | https://margin-delta-topaz.vercel.app |
+| Setup and supported types | README.md |
+| Architecture note | ARCHITECTURE.md |
+| AI-workflow note | AI-WORKFLOW.md (candidate review and reflection required) |
+| Submission index | SUBMISSION.md |
+| Walkthrough video | VIDEO-URL.txt — replace placeholder with actual 3–5 minute accessible recording |
+| Screenshots | screenshots/library.png and screenshots/editor.png |
+| Design materials | design-kit/ — separate AI-assisted branding and interface-design workstream |
+| Google Drive package | Candidate to confirm exact portal requirements and reviewer access |
 
 ## Reviewer quick start
 
-1. Open https://margin-delta-topaz.vercel.app - no install, no payment, no setup.
-2. You land as **Jordan Dale** (demo account, labeled in the sidebar).
-3. Open "Project brief", type something, watch Saving -> Saved, reload: it persisted.
-4. Click **Share**, pick **Maya Chen**, Grant access, Done.
-5. Sidebar -> switch demo account -> **Maya Chen** -> "Shared with me" -> open the doc -> edit it.
-6. Switch to **Alex Rivera** -> the document is absent from every filter; pasting its URL directly shows an access-denied screen.
-7. **Import file** (sidebar): try a .txt/.md (works), a .pdf (clear rejection), or a file over 1 MB (clear rejection).
+1. Open the live URL. No login or payment is required to access the demo. The default simulated identity is Jordan Dale.
+2. Create a new document rather than overwriting the shared sample. Give it a recognizable non-sensitive title.
+3. Add formatted text, wait for Saved, reload and confirm persistence.
+4. Copy the document URL, open Share and grant Maya Chen editor access.
+5. Switch to Maya in the sidebar, find the new document in Shared with me, edit it and wait for Saved. Switch back to Jordan and confirm the changes.
+6. Switch to Alex Rivera. The document should be absent; opening the copied URL directly should show access denied.
+7. Check import of a small .txt or .md and rejection of an unsupported file extension or oversized file.
 
-Test accounts (simulated, seeded): jordan@example.test / maya@example.test / alex@example.test - no passwords.
+All visitors can select the same simulated identities in the shared demonstration database. Do not enter sensitive information.
 
-## What is working (verified)
+## Features in refined source
 
-- Create, inline rename, rich-text edit (bold, italic, underline, H1/H2, lists, undo/redo) with live toolbar state
-- Debounced autosave with Saving/Saved/error-retry status, unload flush, stale-save guard; survives reload and account switches
-- Persistence in Neon Postgres; formatting stored as editor JSON and restored exactly
-- Import of .txt/.md with server-enforced allowlist and 1 MB limit; explicit errors for unsupported/oversize/malformed requests
-- Sharing: owner-only grant, shared editor can read+edit, cannot re-share; Owned/Shared badges and filters
-- Server-side access control: strangers get 403 on read, edit, and people-list (direct URL too)
-- Seeded-account switcher clearly labeled as simulated
-- Automated test: 6/6 passing (`npm test`), covering the owner/share/denied matrix
-- Clean typecheck (`npm run typecheck`) and production build (`npm run build`)
-- Live deployment verified end to end: auth, CRUD, content round-trip, 403 denial, share->editor read, all four import validation cases
-- Responsive layout at 1440 and 390 widths; empty states, error screens, focus-trapped dialog, aria-live status
+- Document creation, renaming, rich-text editing and persistence.
+- Serialized debounced autosave with status and retry; Back waits for pending content. Browser-close flushing is best effort.
+- Persistent document-wide font and paper settings; .txt/.md downloads and print/save PDF through the browser.
+- .txt/.md imports with explicit supported-types hint and validation.
+- Owner grants, shared-editor read/write, owner-only sharing and server-side ACL denial for unshared accounts.
+- Simulated users, account switch and filtered document library.
+- Responsive layouts and accessible interface elements, including focus-trapped share dialog and aria-live save status.
+- Recorded OpenCode results: typecheck/build successful; six passing access-control integration tests; browser reload and cross-account editing; production API create/read/update, import and authorization checks.
 
-## What is incomplete (deliberate cuts)
+These runs are reported in the OpenCode execution log; do not claim fresh personal verification until performed.
 
-- **Export** (md/pdf/docx/txt) and **import of .docx/.pdf** - not started; .txt/.md import only
-- **Paper sizes and font family/size controls** - not started (default paper and serif document font only)
-- **Real-time collaboration** - cut (single-writer model; cross-account persistence demonstrated instead)
-- **Version history, comments, document deletion, search, word count** - cut
-- **Markdown parsing on import** - .md imports as literal text, syntax characters preserved but not converted to formatting
-- **Real authentication** - simulated seeded accounts, as permitted by the assignment
+## Remaining scope limitations
 
-## What I would build next with another 2-4 hours
+- Real production authentication and isolation between real visitors.
+- Reliable conflict detection and multi-tab/multiplayer concurrency.
+- Additional import formats (.docx/.pdf) and parsing imported Markdown into formatting.
+- Pagination and selection-level font changes; dedicated document conversion.
+- Real-time collaboration, version history, comments, deletion, search and word count.
 
-1. **Export + import conversions** (highest reviewer demand): .md/.txt export from the document JSON, .docx via the `docx` package, .pdf via jsPDF; .docx import via mammoth - all client-side, zero new services.
-2. **Paper size selector** (A4/Letter/A5) driving both the on-screen sheet width and PDF page format; **font family and size controls** via a Tiptap text-style mark.
-3. **Optimistic concurrency**: version column on documents so two tabs cannot silently overwrite each other.
-4. **Markdown-aware import** (headings, bold, lists) with a small deterministic parser.
-5. **Delete document** (owner-only) with a confirm step.
+Refinement verification uses targeted database-free tests and mock browser fixtures; the baseline database tests have not been rerun against the refinement.
 
-## Known issues / notes for reviewers
+## Next development work
 
-- The Vercel project's preview deployments may require Vercel authentication (account default); the **production URL above is public**.
-- `npm test` and `npm run db:*` target the same Neon database the live site uses; tests clean up their own rows.
-- The `screenshots/` folder was captured during live browser verification of this build.
+Technical opportunities include secure authentication, version-aware saving, durable recovery, document conversion, pagination and broader ownership management. These are potential follow-up features rather than unsupported claims about reviewer demand.
+
+**Candidate review required:** John must set his own realistic priorities for another 2–4 hours, explain why they matter and identify actual scope compromises. Complete this section in his own words.
+
+## Submission checks
+
+- Confirm the production URL opens without a platform login.
+- Run final checks and update any changed feature/test statements.
+- Record and attach the real walkthrough link; verify reviewer access.
+- Confirm Drive package and source visibility match the portal instructions.
+- Do not upload raw execution logs, credential files or private database details. Use a separate disposable database for test runs.

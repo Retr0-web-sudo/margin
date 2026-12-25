@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { AutosaveQueue } from '../src/autosave';
+import type { SaveState } from '../src/types';
+
+const content = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+describe('serialized autosave', () => {
+  it('does not overlap PATCH writes and drains the latest revision', async () => {
+    const statuses: SaveState[] = [];
+    const requests: Array<{ body: Record<string, unknown>; task: ReturnType<typeof deferred> }> = [];
+    const queue = new AutosaveQueue(content('initial'), (body) => {
+      const task = deferred(); requests.push({ body, task }); return task.promise;
+    }, (state) => statuses.push(state));
+    queue.update(content('one'));
+    const first = queue.flush();
+    queue.update(content('two'));
+    queue.update(content('three'));
+    const second = queue.flush();
+    expect(first).toBe(second);
+    expect(requests).toHaveLength(1);
+    expect(queue.dirty).toBe(true);
+    requests[0].task.resolve();
+    await Promise.resolve();
+    expect(requests).toHaveLength(2);
+    expect(requests[1].body).toEqual(content('three'));
+    expect(statuses.at(-1)).not.toBe('saved');
+    requests[1].task.resolve();
+    expect(await first).toBe(true);
+    expect(queue.dirty).toBe(false);
+    expect(statuses.at(-1)).toBe('saved');
+  });
+
+  it('retains failed draft and retries the most recent edited content', async () => {
+    const statuses: SaveState[] = [];
+    const sent: Record<string, unknown>[] = [];
+    let fail = true;
+    const queue = new AutosaveQueue(content('initial'), async (body) => {
+      sent.push(body);
+      if (fail) { fail = false; throw new Error('Network failure'); }
+    }, (state) => statuses.push(state));
+    queue.update(content('first'));
+    expect(await queue.flush()).toBe(false);
+    expect(queue.dirty).toBe(true);
+    expect(statuses.at(-1)).toBe('error');
+    queue.update(content('latest'));
+    expect(await queue.flush()).toBe(true);
+    expect(sent).toEqual([content('first'), content('latest')]);
+    expect(queue.dirty).toBe(false);
+    expect(statuses.at(-1)).toBe('saved');
+  });
+
+  it('shares an in-flight save with a best-effort unload flush', async () => {
+    const task = deferred();
+    const keepalive: boolean[] = [];
+    const queue = new AutosaveQueue(content('initial'), (_body, flag) => {
+      keepalive.push(flag); return task.promise;
+    }, () => {});
+    queue.update(content('edit'));
+    const request = queue.flush();
+    expect(queue.flush(true)).toBe(request);
+    expect(keepalive).toEqual([false]);
+    task.resolve();
+    expect(await request).toBe(true);
+    expect(await queue.flush(true)).toBe(true);
+    expect(keepalive).toEqual([false]);
+  });
+});

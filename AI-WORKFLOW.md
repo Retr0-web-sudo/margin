@@ -1,42 +1,58 @@
-# AI Workflow Note
+# Margin — AI Workflow Evidence
 
-## Which AI tools I used
+> This note distinguishes the candidate’s stated working method from the AI tools’ observable contributions. Review before submitting.
 
-- **OpenCode** (an AI coding agent harness) was the primary tool: a single agent session that read the assignment and design kit, wrote essentially all code, ran commands, and drove a real browser. I (John) directed priorities and made the calls listed under "what I changed or rejected."
-- **Playwright browser automation** (via the agent's MCP tools) for end-to-end verification in a real browser.
-- **Vercel CLI and Neon** for deployment and database operations, invoked by the agent under my direction.
-- No parallel subagents, no other AI services. The model behind OpenCode: MiMo-V2.6-Flash.
+## Tool use and division of work
 
-## Where AI materially sped up the work
+John split the project into two AI-assisted workstreams: Dot/ChatGPT for naming, branding, visual direction, interface flows and the design kit, and OpenCode for engineering. OpenCode used MiMo-V2.6-Flash and its coding, shell and browser tools. It generated essentially all implementation code, ran commands, drove browser checks and performed deployment/debugging. Playwright/browser automation, Vercel CLI and Neon were used by the agent for verification and deployment.
 
-- **Full-stack scaffold in one pass:** Express API (11 routes, access control, migrations, seed), React app (library, editor, share dialog), test suite, and Vite/Vercel config were written as a coherent whole in minutes rather than hours.
-- **Deployment debugging:** when the live API crashed, the agent pulled Vercel function logs and pinpointed the exact causes (`type: module` missing, then ESM's requirement for explicit `.js` import extensions) instead of me guessing.
-- **Browser E2E verification:** the agent drove the actual UI - typed into the editor, watched autosave flip Saving -> Saved, reloaded to prove persistence, granted share access, switched demo accounts, and confirmed cross-account visibility - producing evidence, not claims.
-- **Test authoring:** the 6-test access matrix (owner / shared editor / stranger, idempotent re-share, non-owner share denial, per-account filters) was generated complete and passing against the real database.
+The design kit was produced during the Dot-assisted workstream; it was not supplied by the assessment brief.
 
-## What AI produced that I changed or rejected
+## Recorded candidate decisions and directions
 
-1. **Rejected a component library:** the agent suggested `@tiptap-ui-components`. I rejected it because it targets Tiptap v3 + Tailwind, while this project uses Tiptap v2 + the design kit's custom CSS; a hand-built ~6-control toolbar was the faster, cleaner fit.
-2. **Sequencing was my call, not the agent's:** under time pressure I directed it to stop polishing visuals - write the CSS, immediately run typecheck/build/tests, treat the three-user owner/share/denied test as the most important proof, and get a working deployed build before starting docs or the walkthrough.
-3. **Deployment assumptions were wrong twice and fixed:** the agent's first server layout assumed a CommonJS-compatible function, then extensionless imports; both failed only in production. Fixed with `"type": "module"` and explicit `.js` extensions on all server imports, verified by redeploying.
-4. **The agent introduced real bugs that it then found and fixed:** a shell transport corrupted non-ASCII characters (curly quotes, ellipses) into replacement characters across 6 files - caught by a full-project encoding audit script; and a relative-time formatter showed "Just now" for everything dated today - caught by visual inspection during browser testing.
-5. **A broken seed guard:** an ESM rewrite of the seed script's entry check had a double-escaped regex that would have silently skipped seeding; caught by re-running `npm run db:seed` and reading its output before trusting it.
-6. **Tech-stack choices I accepted:** Tiptap v2 pinned + React 18 for known-good API compatibility, Neon serverless HTTP driver to avoid pool management, and simulated seeded auth (explicitly permitted by the assignment).
+The supplied exchange records the following choices explicitly:
 
-## How I verified correctness, UX quality, and reliability
+- John requested the division of branding/interface-design work from engineering.
+- John selected the recommended Vite/React/TypeScript, Express, Tiptap and Neon stack, Vercel hosting and local project location.
+- He proposed the Tiptap UI-components repository for consideration.
+- He requested a GitHub repository and explicitly directed that it be public.
+- He forwarded Dot's advice to prioritize the functional core, access-control test and deployed build. The source of that recommendation was Dot; the execution was OpenCode's.
 
-Every claim below is backed by command output or browser/API evidence from this session:
+John described his wider working method explicitly: he uses AI as a sounding board before implementation, challenging the premise, refining the approach and tightening the scope before committing to a build. He then delegates execution by strengths and monitors work through logs, checkpoints, tests and deployed results. In Margin, the separation of the branding/UI workstream from OpenCode’s engineering is a concrete instance of that method.
 
-- **Type safety:** `npm run typecheck` (tsc --noEmit) clean after every change batch.
-- **Automated tests:** `npm test` - 6/6 pass against the real Neon database, covering the owner/share/denied matrix including403s on read, edit, and people-list for strangers.
-- **Production build:** `npm run build` succeeds (Vite, ~500 kB JS / ~19 kB CSS).
-- **Browser end-to-end (local):** create document, type, autosave status transitions, full reload persists content, toolbar state (heading/B/I/U) reflects selection, share dialog grants Maya access with success status, account switch to Maya shows the shared doc, her edit is visible when switching back to Jordan.
-- **Live API end-to-end (production URL):** health, session, list, create, read, patch, content round-trip through Neon, stranger gets 403, share then Maya reads with role=editor, import validation (valid .md -> 201; .pdf -> 400 with message; 1.5 MB -> 400 with 1 MB message; malformed -> 400).
-- **Database hygiene:** SQL audits after tests and manual runs confirmed no stray rows; test documents were deleted.
-- **Encoding audit:** scripted scan of every source file for replacement characters after discovering transport corruption.
-- **Visual review:** screenshots of library and editor compared against the design kit's reference screens (see `screenshots/`).
+This echoes his other projects: Sage's context and orchestration design, Quarry's emphasis on working under hardware constraints, and Caedis's modular product organization. They illustrate a preference for systems that serve a purpose under constraints rather than adding features merely for appearance. These connections are grounded in his stated project direction and work history, not claims about independent authorship of particular Margin code.
 
-## Honest limits of this workflow
+## OpenCode implementation and engineering decisions
 
-- The agent wrote most lines of code; my judgment went into scope cuts, the rejected component library, sequencing under the timebox, and deciding what evidence was sufficient to call a flow "done."
-- Real-time collaboration and export were cut rather than AI-attempted halfway - the assignment rewards deliberate scope decisions over partial breadth.
+OpenCode generated the application scaffold, Express API, database schema and seed, frontend routes, Tiptap editor, autosave, sharing interface, tests and deployment configuration.
+
+When reviewing the Tiptap component-library proposal, OpenCode recommended not incorporating the optional v3/Tailwind UI kit into the already v2/custom-CSS implementation. This is a recorded agent recommendation, not established as an independently originated candidate decision.
+
+OpenCode diagnosed and fixed deployment failures related to package-level ESM configuration and explicit relative .js import extensions. It also recorded a source-text encoding problem caused by command transport, performed an encoding audit and fixed it, and checked that the seed script executed under ESM. The user-facing supported-file-types hint was added and checked in the final baseline deployment.
+
+## Recorded verification
+
+The OpenCode transcript reports:
+
+- Successful TypeScript typecheck, Vite build, and six Vitest/Supertest integration tests.
+- Local browser create/edit, autosave state change, reload persistence, sharing, demo-account switching and cross-account edits.
+- Production endpoint checks for health, session, create/read/update, Postgres content round-trip, denial for an unshared user, and access for the editor after an owner grant.
+- Import checks for supported Markdown, unsupported extension, oversize and malformed requests.
+- Source encoding scan, seed verification and database cleanup of generated test documents.
+- A visible supported-types hint and screenshots of the deployed interface.
+
+The code, test source and public deployment link are independently inspectable in the public repository. These are reports of agent-run verification, not personal candidate reruns. No document deletion route existed in the baseline.
+
+## Refinement and verification
+
+After the deployed baseline, Dot reviewed the repo and coordinated separate engineering, UX and documentation workstreams. The resulting changes serialize content autosave, retain dirty edits on failure, improve keyboard/mobile navigation, add document-wide paper/font controls and text/Markdown/print exports, and harden API error boundaries. Local mock-browser checks demonstrated reload persistence of layout settings, real text/Markdown downloads, the print preview, keyboard/focus behavior and 390px responsiveness. These are agent-run checks using mock fixtures, not production database tests.
+
+The refinement’s targeted tests cover serialized saves and failed-save recovery, file serialization, and API error boundaries; typecheck and build are also checked. The original six database-backed test results apply to the deployed baseline, not a new database test run.
+
+## Candidate-owned reflection
+
+Before submission, John should review this note, add what he personally inspected or repeated, and describe the useful and less useful assistance and his own next priorities. He should not claim to have independently originated agent recommendations or rerun tests he did not personally run.
+
+## Scope limitations
+
+No real authentication, realtime collaboration, cross-editor conflict detection, durable offline recovery, version history, comments, document deletion, search, word count, or DOCX/PDF import. PDF export is through browser print; Markdown input remains literal. Layout controls are document-wide and do not provide page-break editing.

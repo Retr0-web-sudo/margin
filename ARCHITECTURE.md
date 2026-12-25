@@ -1,100 +1,76 @@
-# Margin - Architecture Note
+# Margin — Architecture Note
 
-## What I prioritized, and why
-
-The assignment rewards a coherent product slice over breadth. My priority order:
-
-1. **The editing loop must be trustworthy.** Create -> edit -> autosave -> reopen is the product. Everything else is secondary, so it got the deepest verification (browser end-to-end plus live API checks).
-2. **Access control must be real, not cosmetic.** Sharing is only impressive if denial is enforced on the server. Every document route re-checks ownership/access; the test suite proves the 403s.
-3. **Deployment must be reviewable with zero setup.** Reviewers click a URL, no install, no payment: Vercel + Neon free tiers only.
-4. **Honest scope cuts.** Real-time collaboration, version history, comments, and export were cut deliberately (see below) rather than half-built.
+> Factual technical description of the demo and its refinement.
 
 ## System overview
 
 ```
-Browser (React SPA, Tiptap editor)
-   |  fetch /api/*  (margin_uid httpOnly cookie)
+React SPA / Tiptap
+  | fetch /api/* (demo-user cookie)
+  v
 Vercel
-   |- static: dist/ (Vite build, SPA fallback in vercel.json)
-   `- function: api/index.ts -> Express app (server/app.ts)
-          |
-     Neon Postgres (HTTP driver, no connection pool to manage)
+  |-- Vite static build (dist/)
+  |-- api/index.ts -> Express (server/app.ts)
+                         |
+                         v
+                   Neon Postgres
 ```
 
-One repo, one Express app: it runs locally (`server/local.ts`, port 3001) and on Vercel (`api/index.ts`) with zero code differences.
+The same Express application runs locally through `server/local.ts` and on Vercel through `api/index.ts`. Vite provides the local development proxy and SPA routes.
 
 ## Data model
 
-Three tables (created by `server/migrate.ts`, idempotent):
+The schema uses three tables:
 
-- **users** - `id uuid pk, name, email unique`. Seeded with three demo users.
-- **documents** - `id uuid pk, owner_id fk -> users, title text, content jsonb, created_at, updated_at`.
-  `content` stores the Tiptap document JSON, so formatting round-trips exactly (bold/underline/headings survive save/reopen). Default content is an empty doc.
-- **document_access** - `document_id fk, user_id fk, role text, granted_at, pk(document_id, user_id)`.
-  Only *shared* grants live here; the owner is implicit via `documents.owner_id`. The composite key makes re-sharing naturally idempotent (upsert).
+- **users**: UUID primary key, name, unique email and creation timestamp.
+- **documents**: UUID, owner foreign key, title, editor content as JSONB, creation and update timestamps.
+- **document_access**: document/user foreign keys, role, grant timestamp and composite primary key.
 
-Why Postgres jsonb for content: the editor's native format is JSON; storing it directly avoids a lossy serialization layer, and jsonb keeps the door open for server-side queries later.
+The owner is implicit in the document's owner_id. Shared access is represented by the access table, allowing an idempotent grant through its composite key. Tiptap content is stored in its native document JSON format to round-trip supported formatting without an intermediate conversion.
 
-## Session model (simulated auth)
+## Simulated identity and access control
 
-The assignment explicitly allows seeded/mocked auth. Design:
+The application intentionally uses seeded, simulated accounts rather than real login. A cookie named margin_uid carries the selected user ID; it is HttpOnly and SameSite=Lax, but not a signed production session. New visitors default to the first seeded user. The account switcher can select any seeded identity. This demonstrates authorization rules, but is not a security boundary between real users.
 
-- `margin_uid` httpOnly, SameSite=Lax cookie holds a user id. No password, no token signing - documented as simulated everywhere it appears in the UI.
-- `GET /api/auth/me` auto-defaults to the first seeded user so the app works on first visit.
-- `POST /api/auth/switch` swaps the cookie; the sidebar switcher calls it. This is what makes the sharing demo (switch to Maya, see shared doc; switch to Alex, see nothing) possible in one browser.
-- `requireUser` middleware guards every document route.
+Server behavior:
 
-## Access control rules
-
-Enforced in `server/app.ts` on every request, never trusted to the client:
-
-| Route | Owner | Shared editor | Stranger |
+| Route | Owner | Shared editor | Unshared user |
 |---|---|---|---|
-| GET/PATCH `/api/documents/:id` | yes | yes | 403 |
-| GET `.../people` | yes | 403 | 403 |
-| POST `.../share` | yes | 403 | 403 |
-| Library list | own + shared | own + shared | excludes others' docs |
+| GET/PATCH /api/documents/:id | yes | yes | 403 |
+| GET /api/documents/:id/people | yes | yes | 403 |
+| POST /api/documents/:id/share | yes | 403 | 403 |
+| GET /api/documents | owned + granted | owned + granted | excludes ungranted docs |
 
-`tests/access.test.ts` walks this matrix against the real database.
+Every existing-document route checks the caller's resolved identity and relevant owner/grant relationship. Database queries use parameterized SQL. The six integration tests verify the demo permission matrix, idempotent grants and library filters.
 
-## Autosave design
+## Editing and autosave
 
-- Debounce 800 ms after the last keystroke, then PATCH `{content}`.
-- A monotonically increasing edit counter guards against stale responses: an in-flight save that returns after newer edits never downgrades the status to "Saved".
-- Status is `aria-live` announced: Saving... / Saved / Not saved - Retry (retry re-sends the last payload).
-- `navigator.sendBeacon`-style flush on unmount (`keepalive: true`) so navigating away mid-debounce does not lose text.
-- Title renames are separate, immediate PATCHes with their own inline validation (empty/too-long titles rejected client- and server-side).
+Tiptap v2 uses StarterKit, Underline and Placeholder. Toolbar controls reflect the editor's active formatting and available undo/redo operations.
 
-## Editor
+The page schedules a content PATCH after 800 ms of inactivity. A serialized save queue permits only one content request at a time and drains newer pending edits after the current request. Failed content stays dirty with a visible Retry action; an in-app Back navigation waits for the pending save. Browser visibility changes and pagehide attempt best-effort flushing, with a beforeunload warning while unsaved. This is not a guarantee during browser closure or a database concurrency protocol. Two separate editors may still overwrite each other. Title changes are separate immediate PATCH requests, validated to 1–200 characters.
 
-Tiptap v2 (pinned; v3 would have forced a Tailwind-based component kit that conflicts with the design kit's custom CSS). StarterKit + Underline + Placeholder. Toolbar controls reflect live editor state (`aria-pressed`, disabled undo/redo) via a `useEditorState`-style subscription.
+The Tiptap root document stores allowlisted paper, font family and font size attributes alongside editor content, using the same JSONB persistence path. A4, Letter and A5 select the continuous canvas and print size, not automatic pagination.
 
-## Import pipeline
+## Export
 
-Client reads the file (immediate UX), server validates authoritatively:
+Plain text and Markdown serialization run in the browser; the editor's supported structure is converted to appropriate text and Markdown. Print / Save as PDF opens a printable document with the selected paper and font options. The browser's own print dialog produces the PDF; no dedicated PDF conversion service is used.
 
-1. Client checks extension + size before uploading, shows a toast on rejection.
-2. `POST /api/import` re-validates: allowlist `.txt/.md`, `Buffer.byteLength <= 1 MB`, then splits lines into paragraphs and inserts a document owned by the caller.
-3. Title derives from the filename.
+## Import
 
-Double validation is deliberate: the client check is UX, the server check is the guarantee (a direct API call cannot bypass it - proven in live testing).
+The browser reads a selected .txt or .md file as text. The server validates filename extension, text payload and UTF-8 byte size (1 MB), derives a title, creates editor paragraphs from lines and stores a document owned by the selected user. Markdown syntax is preserved as text rather than rendered into formatting. The browser validation provides feedback; server validation enforces the limit independently of it.
 
-## Deployment decisions
+## Deployment
 
-- **Vercel rewrites** (`vercel.json`): `/api/*` -> the Express function; everything else -> `index.html` for client routing.
-- **ESM on Vercel:** the function is plain ESM (`"type": "module"`), so every relative server import carries an explicit `.js` extension. Without this, Vercel's runtime fails with `ERR_MODULE_NOT_FOUND`; without `type: module`, with `SyntaxError: Cannot use import statement outside a module`. Both were hit and fixed during deployment (see AI-WORKFLOW.md).
-- **Neon over HTTP** (`@neondatabase/serverless`): no pooling config, works from both local tsx and serverless functions, free tier.
-- Migrations are a plain idempotent SQL script (no ORM) - right-sized for three tables.
+Vercel routes /api/* to the serverless Express function and non-API routes to the SPA. The server code uses ESM with explicit .js import extensions to satisfy runtime resolution. OpenCode logs record two deployment failures corrected by the ESM package declaration and explicit extensions, followed by a successful deployment and endpoint verification.
 
-## Deliberate scope cuts
+Neon supplies PostgreSQL through a serverless HTTP driver. Migrations and seed are standalone scripts. The production database secret is configured as an environment variable, not a source-code value.
 
-- **Real-time collaboration** (websocket sync, presence): highest complexity, explicitly cut. The account switcher demonstrates shared state instead.
-- **Version history / comments / export**: cut as assignment stretch, not core.
-- **Document deletion, search, word count**: cut; the kebab menu ships rename only.
-- **Markdown parsing on import**: .md files import as literal text (documented in README) rather than a best-effort parser that could mangle content.
+## Limitations and technical follow-up
 
-## What I would change with more time
+- Server-side ACLs are a demo under simulated authentication; genuine identity management and tenant isolation are not implemented.
+- Realtime collaboration, conflict detection/version history, comments, deletion, and revocation UI are outside scope.
+- Markdown import preserves syntax as text; DOCX and PDF import are not supported.
+- A single editor serializes saves, but cross-tab version conflicts and durable offline recovery remain unsolved.
+- API async rejection handling, malformed cookies, oversize JSON errors and no-store response headers strengthen demo boundaries without changing the database schema.
 
-1. Export (md/pdf) and font/paper controls - the most-requested next feature.
-2. Proper auth (passwords or OAuth) replacing the simulated switcher.
-3. Optimistic concurrency (version column) so two tabs cannot silently overwrite each other.
+Possible next steps: authenticated sessions and tenant isolation, optimistic version checks, durable save recovery, access revocation and format conversion.

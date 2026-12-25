@@ -35,12 +35,17 @@ declare global {
 }
 
 function parseCookies(header?: string): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (!header) return out;
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
     if (idx === -1) continue;
-    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    const key = part.slice(0, idx).trim();
+    try {
+      out[key] = decodeURIComponent(part.slice(idx + 1).trim());
+    } catch {
+      // Ignore one malformed cookie so unrelated cookies cannot break the API.
+    }
   }
   return out;
 }
@@ -145,8 +150,18 @@ async function loadPeople(docId: string): Promise<Person[]> {
   }));
 }
 
+// Express 4 does not forward rejected promises from async route handlers.
+// Keep database/route failures within the existing JSON error boundary.
+function asyncRoute(handler: (req: Request, res: Response, next: NextFunction) => Promise<unknown>): express.RequestHandler {
+  return (req, res, next) => { void Promise.resolve(handler(req, res, next)).catch(next); };
+}
+
 export function createApp(): express.Express {
   const app = express();
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(express.json({ limit: '2mb' }));
 
   // Demo session: cookie identifies the simulated account, resolved server-side.
@@ -168,16 +183,16 @@ export function createApp(): express.Express {
     res.json({ ok: true });
   });
 
-  app.get('/api/auth/me', async (req, res) => {
+  app.get('/api/auth/me', asyncRoute(async (req, res) => {
     const user = req.userId ? await findUser(req.userId) : undefined;
     if (!user) {
       res.status(401).json({ error: 'No demo user is available.' });
       return;
     }
     res.json({ user });
-  });
+  }));
 
-  app.post('/api/auth/switch', async (req, res) => {
+  app.post('/api/auth/switch', asyncRoute(async (req, res) => {
     const userId = req.body?.userId;
     const user = typeof userId === 'string' ? await findUser(userId) : undefined;
     if (!user) {
@@ -186,14 +201,14 @@ export function createApp(): express.Express {
     }
     setSessionCookie(res, user.id);
     res.json({ user });
-  });
+  }));
 
-  app.get('/api/users', async (_req, res) => {
+  app.get('/api/users', asyncRoute(async (_req, res) => {
     const rows = (await sql`SELECT id, name, email FROM users ORDER BY name ASC`) as User[];
     res.json({ users: rows });
-  });
+  }));
 
-  app.get('/api/documents', requireUser, async (req, res) => {
+  app.get('/api/documents', requireUser, asyncRoute(async (req, res) => {
     const filter = String(req.query.filter ?? 'all');
     if (!['all', 'owned', 'shared'].includes(filter)) {
       res.status(400).json({ error: 'Unknown filter.' });
@@ -233,9 +248,9 @@ export function createApp(): express.Express {
       .filter((d) => filter === 'all' || (filter === 'owned' ? d.access === 'owned' : d.access === 'shared'));
 
     res.json({ documents });
-  });
+  }));
 
-  app.post('/api/documents', requireUser, async (req, res) => {
+  app.post('/api/documents', requireUser, asyncRoute(async (req, res) => {
     const title = req.body?.title === undefined ? 'Untitled document' : normalizeTitle(req.body.title);
     if (title === null) {
       res.status(400).json({ error: 'Title must be 1-200 characters.' });
@@ -259,9 +274,9 @@ export function createApp(): express.Express {
         role: 'owner',
       } satisfies DocDetail,
     });
-  });
+  }));
 
-  app.get('/api/documents/:id', requireUser, async (req, res) => {
+  app.get('/api/documents/:id', requireUser, asyncRoute(async (req, res) => {
     const docId = req.params.id;
     if (!UUID_RE.test(docId)) {
       res.status(404).json({ error: 'Document not found.' });
@@ -283,9 +298,9 @@ export function createApp(): express.Express {
       }
     }
     res.json({ document: toDetail(row, uid) });
-  });
+  }));
 
-  app.patch('/api/documents/:id', requireUser, async (req, res) => {
+  app.patch('/api/documents/:id', requireUser, asyncRoute(async (req, res) => {
     const docId = req.params.id;
     if (!UUID_RE.test(docId)) {
       res.status(404).json({ error: 'Document not found.' });
@@ -346,9 +361,9 @@ export function createApp(): express.Express {
       `) as Array<{ updated_at: string }>;
     }
     res.json({ updatedAt: String(updated[0].updated_at) });
-  });
+  }));
 
-  app.get('/api/documents/:id/people', requireUser, async (req, res) => {
+  app.get('/api/documents/:id/people', requireUser, asyncRoute(async (req, res) => {
     const docId = req.params.id;
     if (!UUID_RE.test(docId)) {
       res.status(404).json({ error: 'Document not found.' });
@@ -370,9 +385,9 @@ export function createApp(): express.Express {
       }
     }
     res.json({ people: await loadPeople(docId) });
-  });
+  }));
 
-  app.post('/api/documents/:id/share', requireUser, async (req, res) => {
+  app.post('/api/documents/:id/share', requireUser, asyncRoute(async (req, res) => {
     const docId = req.params.id;
     if (!UUID_RE.test(docId)) {
       res.status(404).json({ error: 'Document not found.' });
@@ -404,9 +419,9 @@ export function createApp(): express.Express {
       ON CONFLICT DO NOTHING
     `;
     res.json({ people: await loadPeople(docId) });
-  });
+  }));
 
-  app.post('/api/import', requireUser, async (req, res) => {
+  app.post('/api/import', requireUser, asyncRoute(async (req, res) => {
     const filename = req.body?.filename;
     const text = req.body?.text;
     if (typeof filename !== 'string' || typeof text !== 'string') {
@@ -451,13 +466,17 @@ export function createApp(): express.Express {
         role: 'owner',
       } satisfies DocDetail,
     });
-  });
+  }));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found.' });
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (typeof err === 'object' && err !== null && 'status' in err && err.status === 413) {
+      res.status(413).json({ error: 'Request body is too large.' });
+      return;
+    }
     if (err instanceof SyntaxError && 'body' in err) {
       res.status(400).json({ error: 'Invalid JSON in request body.' });
       return;

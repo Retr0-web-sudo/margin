@@ -48,8 +48,18 @@ export default function Library() {
   useEffect(() => {
     if (!menuFor) return;
     const close = () => setMenuFor(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        close();
+        document.getElementById(`actions-${menuFor}`)?.focus();
+      }
+    };
     document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', close);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [menuFor]);
 
   async function handleNew() {
@@ -179,6 +189,7 @@ export default function Library() {
             </button>
           </div>
         ) : (
+          <>
           <div className="doc-table" role="table" aria-label="Documents">
             <div className="doc-row head" role="row">
               <span role="columnheader">Name</span>
@@ -220,7 +231,17 @@ export default function Library() {
                     </span>
                   ) : (
                     <span className="doc-title-group">
-                      <strong className="doc-title">{doc.title}</strong>
+                      <button
+                      type="button"
+                      className="doc-title"
+                      title={doc.title}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/documents/${doc.id}`);
+                      }}
+                    >
+                      {doc.title}
+                    </button>
                       <span className={`badge ${doc.access}`}>
                         {doc.access === 'owned' ? 'Owned' : 'Shared'}
                       </span>
@@ -238,7 +259,9 @@ export default function Library() {
                   <div className="kebab-wrap">
                     <button
                       className="icon-btn"
+                      id={`actions-${doc.id}`}
                       aria-label={`Actions for ${doc.title}`}
+                      title={`Actions for ${doc.title}`}
                       aria-haspopup="menu"
                       aria-expanded={menuFor === doc.id}
                       onClick={(e) => {
@@ -262,10 +285,11 @@ export default function Library() {
                 </span>
               </div>
             ))}
+          </div>
             <p className="doc-count">
               {docs.length} document{docs.length === 1 ? '' : 's'}
             </p>
-          </div>
+          </>
         )}
 
         <footer className="demo-foot">Margin / Workspace demo</footer>
