@@ -86,3 +86,27 @@ it('adopts a restored server snapshot only after a successful save', async () =>
   expect(await queue.flush()).toBe(true);
   expect(writes.at(-1)).toEqual({ text: 'new edit' });
 });
+
+it('keeps conflicts sticky and acknowledges recovery only for the exact current snapshot', async () => {
+  const calls: unknown[] = [];
+  const states: SaveState[] = [];
+  const queue = new AutosaveQueue(content('initial'), async snapshot => {
+    calls.push(snapshot);
+    throw Object.assign(new Error('Conflict'), { status: 409 });
+  }, state => states.push(state));
+  queue.update(content('draft'));
+  expect(await queue.flush()).toBe(false);
+  const copied = queue.snapshot;
+  expect(queue.conflicted).toBe(true);
+  expect(states.at(-1)).toBe('conflict');
+  queue.update(content('more edits'));
+  expect(await queue.flush()).toBe(false);
+  expect(states.at(-1)).toBe('conflict');
+  expect(calls).toHaveLength(1);
+  expect(queue.acknowledgeRecovery(copied)).toBe(false);
+  expect(queue.dirty).toBe(true);
+  expect(queue.acknowledgeRecovery(queue.snapshot)).toBe(true);
+  expect(queue.dirty).toBe(false);
+  expect(await queue.flush()).toBe(true);
+  expect(calls).toHaveLength(1);
+});
