@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import { sql } from './db.js';
 import { UUID_RE, loadDocRow, loadPeople, roleFor, toDetail, type DocumentRole, type DocDetail, type User } from './access.js';
 import { registerCollaborationRoutes, isMigrationPending } from './collaboration.js';
+import { isDocContent } from './documentContent.js';
 
 const SESSION_COOKIE = 'margin_uid';
 const MAX_TITLE = 200;
@@ -78,17 +79,8 @@ function requireUser(req: Request, res: Response, next: NextFunction): void {
 function normalizeTitle(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const title = raw.trim();
-  if (title.length < 1 || title.length > MAX_TITLE) return null;
+  if (title.includes('\0') || title.length < 1 || title.length > MAX_TITLE) return null;
   return title;
-}
-
-function isDocContent(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as Record<string, unknown>).type === 'doc'
-  );
 }
 
 // Express 4 does not forward rejected promises from async route handlers.
@@ -226,12 +218,20 @@ export function createApp(): express.Express {
       res.status(400).json({ error: 'Title must be 1-200 characters.' });
       return;
     }
+    const content = req.body?.content;
+    if (content !== undefined && !isDocContent(content)) {
+      res.status(400).json({ error: 'Content must be valid editor document JSON within the size limit.' }); return;
+    }
     const uid = req.userId!;
-    const rows = (await sql`
+    const rows = (content === undefined ? await sql`
       INSERT INTO documents (owner_id, title)
       VALUES (${uid}, ${title})
-      RETURNING id, title, content, updated_at
-    `) as Array<{ id: string; title: string; content: unknown; updated_at: string }>;
+      RETURNING id, title, content, updated_at, md5(content::text) AS content_version
+    ` : await sql`
+      INSERT INTO documents (owner_id, title, content)
+      VALUES (${uid}, ${title}, ${JSON.stringify(content)}::jsonb)
+      RETURNING id, title, content, updated_at, md5(content::text) AS content_version
+    `) as Array<{ id: string; title: string; content: unknown; updated_at: string; content_version: string }>;
     const row = rows[0];
     const owner = (await findUser(uid))!;
     res.status(201).json({
@@ -241,6 +241,7 @@ export function createApp(): express.Express {
         content: row.content,
         owner,
         updatedAt: String(row.updated_at),
+        contentVersion: row.content_version,
         role: 'owner',
       } satisfies DocDetail,
     });
@@ -290,7 +291,7 @@ export function createApp(): express.Express {
       }
     }
     if (hasContent && !isDocContent(req.body.content)) {
-      res.status(400).json({ error: 'Content must be editor document JSON.' });
+      res.status(400).json({ error: 'Content must be valid editor document JSON within the size limit.' });
       return;
     }
 
@@ -309,31 +310,38 @@ export function createApp(): express.Express {
       return;
     }
 
-    let updated: Array<{ updated_at: string }> = [];
-    if (hasTitle && hasContent) {
+    // The token is computed by the database and independent of title-only edits.
+    // Check the token within the UPDATE so concurrent requests cannot both win.
+    const baseContentVersion = req.body?.baseContentVersion;
+    if (hasContent && (typeof baseContentVersion !== 'string' || !/^[a-f0-9]{32}$/.test(baseContentVersion))) {
+      res.status(428).json({ error: 'Reopen the document to get its current content version before saving.' }); return;
+    }
+    const serialized = hasContent ? JSON.stringify(req.body.content) : null;
+    let updated: Array<{ updated_at: string; content_version: string }> = [];
+    if (hasContent) {
       updated = (await sql`
-        UPDATE documents SET title = ${title}, content = ${JSON.stringify(req.body.content)}::jsonb, updated_at = now()
+        UPDATE documents SET title = COALESCE(${title}::text, title), content = ${serialized}::jsonb, updated_at = now()
         WHERE id = ${docId} AND (owner_id = ${uid} OR EXISTS (
           SELECT 1 FROM document_access a WHERE a.document_id = ${docId} AND a.user_id = ${uid} AND a.role = 'editor'
-        )) RETURNING updated_at
-      `) as Array<{ updated_at: string }>;
-    } else if (hasTitle) {
+        )) AND (md5(content::text) = ${baseContentVersion} OR (content = ${serialized}::jsonb AND ${title}::text IS NULL))
+        RETURNING updated_at, md5(content::text) AS content_version
+      `) as Array<{ updated_at: string; content_version: string }>;
+    } else {
       updated = (await sql`
         UPDATE documents SET title = ${title}, updated_at = now()
         WHERE id = ${docId} AND (owner_id = ${uid} OR EXISTS (
           SELECT 1 FROM document_access a WHERE a.document_id = ${docId} AND a.user_id = ${uid} AND a.role = 'editor'
-        )) RETURNING updated_at
-      `) as Array<{ updated_at: string }>;
-    } else {
-      updated = (await sql`
-        UPDATE documents SET content = ${JSON.stringify(req.body.content)}::jsonb, updated_at = now()
-        WHERE id = ${docId} AND (owner_id = ${uid} OR EXISTS (
-          SELECT 1 FROM document_access a WHERE a.document_id = ${docId} AND a.user_id = ${uid} AND a.role = 'editor'
-        )) RETURNING updated_at
-      `) as Array<{ updated_at: string }>;
+        )) RETURNING updated_at, md5(content::text) AS content_version
+      `) as Array<{ updated_at: string; content_version: string }>;
     }
-    if (!updated[0]) { res.status(403).json({ error: 'You no longer have edit access.' }); return; }
-    res.json({ updatedAt: String(updated[0].updated_at) });
+    if (!updated[0]) {
+      const current = await loadDocRow(docId);
+      if (!current) { res.status(404).json({ error: 'Document not found.' }); return; }
+      const currentRole = await roleFor(current, uid);
+      if (!currentRole || currentRole === 'viewer') { res.status(403).json({ error: 'You no longer have edit access.' }); return; }
+      res.status(409).json({ error: 'The document changed since you opened it. Save your draft as a copy to preserve both versions.' }); return;
+    }
+    res.json({ updatedAt: String(updated[0].updated_at), contentVersion: updated[0].content_version });
   }));
 
   app.get('/api/documents/:id/people', requireUser, asyncRoute(async (req, res) => {
@@ -434,6 +442,9 @@ export function createApp(): express.Express {
       res.status(400).json({ error: 'File is too large. The limit is 1 MB.' });
       return;
     }
+    if (filename.includes('\0') || text.includes('\0')) {
+      res.status(400).json({ error: 'The file contains unsupported null characters.' }); return;
+    }
     const base = filename.replace(/\.[^.]+$/, '').trim();
     const title = (base.slice(0, MAX_TITLE) || 'Untitled document');
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -445,12 +456,15 @@ export function createApp(): express.Express {
           : { type: 'paragraph' }
       ),
     };
+    if (!isDocContent(content)) {
+      res.status(400).json({ error: 'This text file has too many lines or becomes too large in the editor.' }); return;
+    }
     const uid = req.userId!;
     const rows = (await sql`
       INSERT INTO documents (owner_id, title, content)
       VALUES (${uid}, ${title}, ${JSON.stringify(content)}::jsonb)
-      RETURNING id, title, content, updated_at
-    `) as Array<{ id: string; title: string; content: unknown; updated_at: string }>;
+      RETURNING id, title, content, updated_at, md5(content::text) AS content_version
+    `) as Array<{ id: string; title: string; content: unknown; updated_at: string; content_version: string }>;
     const row = rows[0];
     const owner = (await findUser(uid))!;
     res.status(201).json({
@@ -460,6 +474,7 @@ export function createApp(): express.Express {
         content: row.content,
         owner,
         updatedAt: String(row.updated_at),
+        contentVersion: row.content_version,
         role: 'owner',
       } satisfies DocDetail,
     });
