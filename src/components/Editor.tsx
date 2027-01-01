@@ -1,10 +1,11 @@
 import { useEditor, EditorContent, type Editor as TiptapEditor } from '@tiptap/react';
-import { useEffect, useState, type ReactNode, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, type CSSProperties } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Placeholder from '@tiptap/extension-placeholder';
 import { DocumentLayout, documentLayout, PAPER_SIZES, FONT_FAMILIES, FONT_SIZES } from './documentLayout';
 import { downloadDocument, type ExportFormat } from '../documentFiles';
+import { documentStats } from '../documentStats';
 import {
   IconList,
   IconListOrdered,
@@ -53,7 +54,12 @@ export default function Editor({ initialContent, documentTitle, readOnly = false
     },
   });
 
-  useEffect(() => { editor?.setEditable(!readOnly, false); }, [editor, readOnly]);
+  useEffect(() => {
+    editor?.setEditable(!readOnly, false);
+    editor?.view.dom.setAttribute('aria-readonly', String(readOnly));
+  }, [editor, readOnly]);
+  const editorText = editor?.getText({ blockSeparator: '\n' }) ?? '';
+  const stats = useMemo(() => documentStats(editorText), [editorText]);
 
   if (!editor) {
     return <div className="paper-body" role="status">Loading editor…</div>;
@@ -227,6 +233,7 @@ export default function Editor({ initialContent, documentTitle, readOnly = false
         style={{ '--doc-font-size': `${layout.fontSize}px` } as CSSProperties}>
         <EditorContent editor={editor} />
       </div>
+      <p className="document-stats"><span>{stats.words.toLocaleString()} {stats.words === 1 ? 'word' : 'words'}</span><span>{stats.characters.toLocaleString()} {stats.characters === 1 ? 'character' : 'characters'}</span></p>
     </div>
   );
 }
