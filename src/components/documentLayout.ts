@@ -1,4 +1,4 @@
-import { Extension } from '@tiptap/react';
+import { Extension } from '@tiptap/core';
 
 export const PAPER_SIZES = ['a4', 'letter', 'a5'] as const;
 export const FONT_FAMILIES = ['serif', 'sans', 'mono', 'arial', 'times'] as const;

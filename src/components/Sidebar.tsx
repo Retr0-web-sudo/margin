@@ -114,6 +114,7 @@ export default function Sidebar({ filter, onFilter, user, onSwitch, onCreateDemo
             key={key}
             className={`nav-item${filter === key ? ' active' : ''}`}
             onClick={() => onFilter(key)}
+            disabled={busy}
             aria-current={filter === key ? 'page' : undefined}
           >
             <Icon /> {label}
@@ -151,6 +152,7 @@ export default function Sidebar({ filter, onFilter, user, onSwitch, onCreateDemo
         <button
           className="account-btn"
           onClick={() => setSwitching((v) => !v)}
+          disabled={busy}
           aria-expanded={switching}
           aria-haspopup="menu"
         >

@@ -50,7 +50,7 @@ Every existing-document route checks the caller's resolved identity and relevant
 
 Tiptap v2 uses StarterKit, Underline and Placeholder. Toolbar controls reflect the editor's active formatting and available undo/redo operations.
 
-The page schedules a content PATCH after 800 ms of inactivity. A serialized save queue permits only one content request at a time and drains newer pending edits after the current request. Failed content stays dirty with a visible Retry action; an in-app Back navigation waits for the pending save. Browser visibility changes and pagehide attempt best-effort flushing, with a beforeunload warning while unsaved. This is not a guarantee during browser closure or a database concurrency protocol. Two separate editors may still overwrite each other. Title changes are separate immediate PATCH requests, validated to 1–200 characters.
+The page schedules a content PATCH after 800 ms of inactivity. A serialized save queue permits only one content request at a time and drains newer pending edits after the current request. Failed content stays dirty with a visible Retry action; an in-app Back navigation waits for the pending save. Browser visibility changes and pagehide attempt best-effort flushing, with a beforeunload warning while unsaved. After the assessment, the server returns a fingerprint of the persisted JSONB content and requires it on each content PATCH. The SQL UPDATE atomically compares the expected fingerprint with the stored content and rechecks permissions. A same-content replay is safe after a lost response; a distinct stale snapshot receives HTTP 409, stays dirty, and can be recovered as a new owned document without modifying the original. Missing content tokens receive HTTP 428. No new database column or migration is required. This is optimistic conflict detection, not simultaneous coediting or automatic merging. The fingerprint is not an authentication credential. Title changes are separate immediate PATCH requests, validated to 1–200 characters; they do not advance the content version. Title edits alone remain last-write-wins.
 
 The Tiptap root document stores allowlisted paper, font family and font size attributes alongside editor content, using the same JSONB persistence path. A4, Letter and A5 select the continuous canvas and print size, not automatic pagination.
 
@@ -60,7 +60,7 @@ Plain text and Markdown serialization run in the browser; the editor's supported
 
 ## Collaboration enhancements
 
-Presence uses a 15-second heartbeat while visible and a 45-second expiry window; the server checks current access. It does not provide CRDTs, simultaneous text updates, or cursor synchronization. Comments are document-wide, plain text (1–2000 characters); no anchored selections or suggestion mode. Owners and editors create explicit checkpoints from the server's persisted document; the UI flushes current edits first. Owner restore runs atomically, locking the row, recording the previous state as a recovery checkpoint, then replacing title/content. The viewer role is enforced in the client and server. Revocation and role downgrades are server checked; edit SQL includes permission conditions. Cross-editor/version conflicts still require optimistic revision checks.
+Presence uses a 15-second heartbeat while visible and a 45-second expiry window; the server checks current access. It does not provide CRDTs, simultaneous text updates, or cursor synchronization. Comments are document-wide, plain text (1–2000 characters); no anchored selections or suggestion mode. Owners and editors create explicit checkpoints from the server's persisted document; the UI flushes current edits first. Owner restore runs atomically, locking the row, recording the previous state as a recovery checkpoint, then replacing title/content and returning the restored content fingerprint. The viewer role is enforced in the client and server. Revocation and role downgrades are server checked; edit SQL includes permission conditions. Stale content after a distinct restore is rejected by the same optimistic version protocol. The owner can explicitly restore a prior version, with the recovery checkpoint as safeguard.
 
 ## Import
 
@@ -75,9 +75,9 @@ Neon supplies PostgreSQL through a serverless HTTP driver. Migrations and seed a
 ## Limitations and technical follow-up
 
 - Server-side ACLs are a demo under simulated authentication; genuine identity management and tenant isolation are not implemented.
-- Simultaneous coediting, conflict detection, continuous automatic revisions, inline suggestions, and document deletion are outside scope. Explicit checkpoints and document-wide comments are implemented.
+- Simultaneous coediting, automatic conflict merging, continuous automatic revisions, inline suggestions, and document deletion are outside scope. Explicit checkpoints, document-wide comments and conflict detection/recovery copies are implemented.
 - Markdown import preserves syntax as text; DOCX and PDF import are not supported.
-- A single editor serializes saves, but cross-tab version conflicts and durable offline recovery remain unsolved.
+- A single editor serializes saves. A content-version mismatch between tabs or collaborators preserves the dirty draft until a separate copy is saved; browser termination remains best-effort and durable offline recovery is not implemented.
 - API async rejection handling, malformed cookies, oversize JSON errors and no-store response headers strengthen demo boundaries without changing the database schema.
 
 Possible next steps: authenticated team/workspace identities and tenant isolation, optimistic version checks, durable save recovery, document-to-project links (Caedis Team concept), and format conversion.

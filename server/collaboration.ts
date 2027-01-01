@@ -183,7 +183,7 @@ export function registerCollaborationRoutes(app: Express, requireUser: RequestHa
         UPDATE documents d SET title = target.title,content = target.content,updated_at = now()
         FROM target,prior WHERE d.id = prior.document_id AND d.owner_id = ${uid}
         RETURNING d.id,d.owner_id,d.title,d.content,d.updated_at
-      ) SELECT d.id,d.owner_id,d.title,d.content,d.updated_at,u.name AS owner_name,u.email AS owner_email
+      ) SELECT d.id,d.owner_id,d.title,d.content,d.updated_at,u.name AS owner_name,u.email AS owner_email,md5(d.content::text) AS content_version
         FROM restored d JOIN users u ON u.id = d.owner_id
     `) as DocRow[];
     if (!rows[0]) { res.status(404).json({ error: 'Version not found.' }); return; }

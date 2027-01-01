@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import Sidebar from '../components/Sidebar';
@@ -6,6 +6,7 @@ import { IconAlert, IconFile, IconMore, IconPencil } from '../components/icons';
 import { useSession } from '../App';
 import type { DocSummary } from '../types';
 import { errorMessage, formatWhen, initials } from '../utils';
+import { queryDocuments, type DocumentOrder } from '../libraryQuery';
 
 type Filter = 'all' | 'owned' | 'shared';
 
@@ -13,6 +14,8 @@ export default function Library() {
   const { user, switchAccount, createDemoAccount } = useSession();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>('all');
+  const [search, setSearch] = useState('');
+  const [order, setOrder] = useState<DocumentOrder>('recent');
   const [docs, setDocs] = useState<DocSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -22,13 +25,20 @@ export default function Library() {
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const loadVersion = useRef(0);
+  const renamePending = useRef(false);
+  const renameCancelled = useRef(false);
+  const visibleDocs = useMemo(() => queryDocuments(docs ?? [], search, order), [docs, search, order]);
 
   const load = useCallback(async (f: Filter) => {
+    const version = ++loadVersion.current;
     try {
       const r = await api.listDocuments(f);
+      if (loadVersion.current !== version) return;
       setDocs(r.documents);
       setError(null);
     } catch (err) {
+      if (loadVersion.current !== version) return;
       setDocs((prev) => prev ?? []);
       setError(errorMessage(err));
     }
@@ -37,6 +47,7 @@ export default function Library() {
   useEffect(() => {
     setDocs(null);
     void load(filter);
+    return () => { ++loadVersion.current; };
   }, [filter, load, user?.id]);
 
   useEffect(() => {
@@ -99,27 +110,41 @@ export default function Library() {
   }
 
   async function handleSwitch(userId: string) {
+    if (busy) return;
+    ++loadVersion.current;
+    setBusy(true);
+    setDocs(null);
     try {
       await switchAccount(userId);
       setFilter('all');
-      setDocs(null);
-      await load('all');
+      setSearch('');
+      setMenuFor(null);
+      setRenamingId(null);
     } catch (err) {
       setToast(errorMessage(err));
-    }
+      await load(filter);
+    } finally { setBusy(false); }
   }
 
   async function handleCreateDemoAccount(name: string) {
-    await createDemoAccount(name);
-    setFilter('all');
+    if (busy) throw new Error('Finish the current action first.');
+    ++loadVersion.current;
+    setBusy(true);
     setDocs(null);
-    setMenuFor(null);
-    setRenamingId(null);
-    setError(null);
+    try {
+      await createDemoAccount(name);
+      setFilter('all');
+      setSearch('');
+      setMenuFor(null);
+      setRenamingId(null);
+      setError(null);
+    } catch(err) { await load(filter); throw err; }
+    finally { setBusy(false); }
   }
 
   function startRename(doc: DocSummary) {
-    if (doc.role === 'viewer') return;
+    if (doc.role === 'viewer' || busy) return;
+    renameCancelled.current = false;
     setMenuFor(null);
     setRenamingId(doc.id);
     setRenameValue(doc.title);
@@ -127,6 +152,7 @@ export default function Library() {
   }
 
   async function commitRename(doc: DocSummary) {
+    if (renameCancelled.current || renamePending.current) return;
     const title = renameValue.trim();
     if (!title || title.length > 200) {
       setRenameError('Title must be 1-200 characters.');
@@ -137,14 +163,16 @@ export default function Library() {
       return;
     }
     try {
-      await api.updateDocument(doc.id, { title });
+      renamePending.current = true;
+      setBusy(true);
+      const { updatedAt } = await api.updateDocument(doc.id, { title });
       setRenamingId(null);
       setDocs((prev) =>
-        prev ? prev.map((d) => (d.id === doc.id ? { ...d, title } : d)) : prev
+        prev ? prev.map((d) => (d.id === doc.id ? { ...d, title, updatedAt } : d)) : prev
       );
     } catch (err) {
       setRenameError(errorMessage(err));
-    }
+    } finally { renamePending.current = false; setBusy(false); }
   }
 
   const emptyCopy =
@@ -175,6 +203,13 @@ export default function Library() {
           <p className="page-sub">Your work, all in one place.</p>
         </header>
 
+        <div className="library-controls">
+          <label><span>Search documents</span><input type="search" value={search} placeholder="Title or owner" onChange={event => setSearch(event.target.value)} /></label>
+          <label><span>Sort by</span><select value={order} onChange={event => setOrder(event.target.value as DocumentOrder)}>
+            <option value="recent">Recently edited</option><option value="title">Title A–Z</option><option value="owner">Owner A–Z</option>
+          </select></label>
+        </div>
+
         {error && (
           <div className="banner error" role="alert">
             <IconAlert /> {error}
@@ -201,6 +236,8 @@ export default function Library() {
               <button className="btn btn-primary" onClick={handleNew} disabled={busy}>New document</button>
             )}
           </div>
+        ) : visibleDocs.length === 0 && docs.length > 0 ? (
+          <div className="empty"><span className="empty-icon"><IconFile width={22} height={22} /></span><h2>No matching documents</h2><p>Try a different title or owner.</p><button className="btn btn-secondary" onClick={() => setSearch('')}>Clear search</button></div>
         ) : (
           <>
           <div className="doc-table" role="table" aria-label="Documents">
@@ -212,7 +249,7 @@ export default function Library() {
                 <span className="sr-only">Actions</span>
               </span>
             </div>
-            {docs.map((doc) => (
+            {visibleDocs.map((doc) => (
               <div
                 className={`doc-row${renamingId === doc.id ? ' editing' : ''}`}
                 role="row"
@@ -236,7 +273,7 @@ export default function Library() {
                         }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') void commitRename(doc);
-                          if (e.key === 'Escape') setRenamingId(null);
+                          if (e.key === 'Escape') { renameCancelled.current = true; setRenamingId(null); }
                         }}
                         onBlur={() => void commitRename(doc)}
                       />
@@ -299,8 +336,8 @@ export default function Library() {
               </div>
             ))}
           </div>
-            <p className="doc-count">
-              {docs.length} document{docs.length === 1 ? '' : 's'}
+            <p className="doc-count" role="status">
+              {visibleDocs.length === docs.length ? `${docs.length} document${docs.length === 1 ? '' : 's'}` : `${visibleDocs.length} of ${docs.length} documents`}
             </p>
           </>
         )}

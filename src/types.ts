@@ -16,6 +16,7 @@ export type DocDetail = {
   id: string;
   title: string;
   content: Record<string, unknown>;
+  contentVersion: string;
   owner: User;
   updatedAt: string;
   role: DocumentRole;
@@ -23,4 +24,4 @@ export type DocDetail = {
 
 export type Person = { user: User; role: DocumentRole };
 
-export type SaveState = 'saved' | 'saving' | 'error';
+export type SaveState = 'saved' | 'saving' | 'error' | 'conflict';

@@ -20,6 +20,7 @@ A lightweight, Google Docs-inspired shared-document editor for creating, renamin
 - Document-wide discussion and explicit saved version checkpoints with read-only preview. Restore saves a recovery checkpoint before replacing current content.
 - Owned, All and Shared with me library filters; simulated account switching and optional demo-account creation using a fictional display name, with synthetic email and a bounded 50-new-account limit. No real authentication.
 - Empty/error states, keyboard-visible focus and a focus-trapped share dialog.
+- Post-assessment engineering: content-version checks reject conflicting autosaves rather than silently replacing shared text. Recover a conflicting rich-text draft into a new owned copy, with its layout intact and without inheriting access grants. Search and sort authorized library documents; see live word and character counts.
 
 ## Supported file types
 
@@ -81,7 +82,7 @@ Open http://localhost:5173. The web development server proxies API requests to p
 
 ## Automated verification
 
-`tests/access.test.ts` contains six integration tests against the configured database:
+`tests/access.test.ts` re-exercises the six original database integration workflows:
 
 1. Owner creates a document.
 2. An unshared user is denied read, edit and people-list access (403).
@@ -91,6 +92,8 @@ Open http://localhost:5173. The web development server proxies API requests to p
 6. Account-specific library filters correctly include or exclude documents.
 
 The baseline OpenCode run reported six passing database integration tests. The refinement adds four autosave queue tests, five file serialization tests, three API error-boundary tests, six presence/history tests and seventeen collaboration route/migration tests (35 earlier targeted database-free tests). An isolated ephemeral PostgreSQL-compatible test engine also exercised eight actual SQL/HTTP workflows, including upgrade from the original schema, migration repeat safety, viewer permissions, comment/checkpoint and restore behavior. The optional demo-account route adds three database-free tests and one actual isolated SQL/HTTP integration check. The original six database tests were recorded against the baseline, not rerun using production data.
+
+The post-assessment suite now runs all tests locally with no external database credentials. `tests/access.test.ts` uses isolated in-memory PostgreSQL (PGlite) and the application's actual migrations, seed and HTTP routes. It re-exercises the six original access tests and verifies atomic competing writes, recovery copies, idempotent retries, restore version handoff, and malformed document rejection. It does not contact production or require a Neon subscription. `npm test`, `npm run typecheck`, and `npm run build` are the regression checks before a release. The December 25 submission history is unchanged.
 
 ## Deployment
 
@@ -118,4 +121,4 @@ screenshots/        Library and editor samples
 
 ## Limitations
 
-Production authentication, simultaneous coediting, cross-tab conflict resolution, document deletion, inline suggestions, automatic revision history, search, word count, rich Markdown import, and .docx/.pdf import remain outside scope. Presence is a polling-based indicator; version history consists of explicit checkpoints, not continuous revision tracking. Paper selection controls the continuous writing canvas and print paper size, not pagination. Font controls are document-wide. PDF is produced by the browser print dialog, not a standalone converter. See ARCHITECTURE.md, AI-WORKFLOW.md and SUBMISSION.md.
+Production authentication, simultaneous coediting, automatic text merging, durable offline recovery, document deletion, inline suggestions, automatic revision history, full-text search, rich Markdown import, and .docx/.pdf import remain outside scope. The library search covers authorized document titles and owners; conflict recovery preserves two versions as separate documents rather than automatically merging text. Old clients must reload before submitting content after the protocol upgrade. Browser termination remains best-effort; copy or export an unsaved draft before closing. Presence is polling-based; history consists of explicit checkpoints, not continuous revision tracking. Paper selection controls the continuous writing canvas and print paper size, not pagination. Font controls are document-wide. PDF is produced by the browser print dialog, not a standalone converter. See ARCHITECTURE.md, AI-WORKFLOW.md and the historical SUBMISSION.md.
