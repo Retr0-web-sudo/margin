@@ -49,18 +49,19 @@ export const api = {
   listDocuments: (filter: 'all' | 'owned' | 'shared') =>
     request<{ documents: DocSummary[] }>(`/api/documents?filter=${filter}`),
 
-  createDocument: () =>
+  createDocument: (title?: string, content?: Record<string, unknown>) =>
     request<{ document: DocDetail }>('/api/documents', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ title, content }),
     }),
 
   getDocument: (id: string) => request<{ document: DocDetail }>(`/api/documents/${id}`),
 
-  updateDocument: (id: string, patch: { title?: string; content?: Record<string, unknown> }) =>
-    request<{ updatedAt: string }>(`/api/documents/${id}`, {
+  updateDocument: (id: string, patch: { title?: string; content?: Record<string, unknown>; baseContentVersion?: string }, keepalive = false) =>
+    request<{ updatedAt: string; contentVersion: string }>(`/api/documents/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
+      keepalive,
     }),
 
   people: (id: string) => request<{ people: Person[] }>(`/api/documents/${id}/people`),

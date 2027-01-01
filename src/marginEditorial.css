@@ -53,6 +53,12 @@ button,select{touch-action:manipulation}
 .page-head .eyebrow::before{content:'';display:block;width:22px;height:2px;background:#3156a8}
 .page-head h1{font-family:var(--margin-editor-font);font-size:clamp(42px,4vw,61px);line-height:1.02;font-weight:500;letter-spacing:-.055em;margin:0 0 13px;color:var(--margin-ink)}
 .page-head .page-sub{font-size:15px;color:#5c6b7d;margin:0}
+.library-controls{display:flex;align-items:flex-end;gap:14px;margin-bottom:18px}
+.library-controls label{display:grid;gap:5px;color:#526277;font-size:12px;font-weight:600}
+.library-controls label:first-child{flex:1;max-width:430px;min-width:0}
+.library-controls input,.library-controls select{width:100%;min-height:39px;padding:8px 11px;background:#fffefa;border:1px solid #cdd5e1;border-radius:8px;color:var(--margin-ink);font-size:14px}
+.library-controls input::placeholder{color:#66778c}
+@media(max-width:470px){.library-controls{align-items:stretch;flex-direction:column;gap:8px}.library-controls label:first-child{max-width:none}}
 .doc-table{border-color:#d4dbe4;border-radius:12px;background:#fffefa;box-shadow:0 4px 18px #182d4a07;position:relative}
 .doc-row{padding:18px 22px;gap:18px;grid-template-columns:minmax(0,1fr) 190px 120px 42px}
 .doc-row.head{background:#eff0f1;border-radius:11px 11px 0 0;padding:12px 22px;font-size:10.5px;letter-spacing:.11em;color:#526378}
@@ -88,6 +94,13 @@ button,select{touch-action:manipulation}
 .save-check{width:17px;height:17px;background:var(--margin-success)}
 .save-state.saving{color:#5d6f84}
 .save-state.error{color:var(--margin-error)}
+.save-state.conflict{color:#9a4a13;min-width:0}
+.draft-conflict{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;border-bottom:1px solid #e7bc83;background:#fff4df;color:#6b3710;font-size:13px}
+.draft-conflict strong{font-size:14px}
+.draft-conflict p{margin:4px 0 0;line-height:1.45}
+.draft-conflict .btn{flex-shrink:0}
+.document-stats{display:flex;justify-content:flex-end;gap:14px;margin:0;padding:8px 24px;color:#526277;font-size:12px;font-variant-numeric:tabular-nums}
+@media(max-width:650px){.draft-conflict{align-items:stretch;flex-direction:column;padding:12px}.draft-conflict .btn{align-self:flex-start}}
 .avatar{background:#e0e8fb;color:#294e9e}
 .toolbar{background:#f7f7f5;border-bottom:1px solid #d8dde4;padding:8px 24px;gap:4px;min-height:var(--margin-toolbar)}
 .tb-btn{height:38px;width:38px;border-radius:7px;color:#354963}
