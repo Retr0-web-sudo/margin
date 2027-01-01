@@ -22,6 +22,8 @@ export default function EditorPage() {
   const [doc, setDoc] = useState<DocDetail | null>(null);
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -40,6 +42,7 @@ export default function EditorPage() {
   const [titleError, setTitleError] = useState<string | null>(null);
 
   const queueRef = useRef<AutosaveQueue | null>(null);
+  const contentVersionRef = useRef<{ value: string } | null>(null);
   const timerRef = useRef<number | null>(null);
   const [leaving, setLeaving] = useState(false);
 
@@ -66,28 +69,23 @@ export default function EditorPage() {
     setDoc(null);
     setLoadError(null);
     setSaveState('saved');
+    setRecoveryError(null);
+    setRecovering(false);
     setLeaving(false);
     setShareOpen(false);
     setCommentsOpen(false);
     setHistoryOpen(false);
     setTitleEditing(false);
     queueRef.current = null;
+    contentVersionRef.current = null;
     api.getDocument(id).then((r) => {
       if (cancelled) return;
+      const version = { value: r.document.contentVersion };
+      contentVersionRef.current = version;
       queue = new AutosaveQueue(r.document.content, async (content, keepalive) => {
-        if (keepalive) {
-          // Browser teardown is best-effort. Avoid an independent PATCH
-          // while a previous snapshot is still in flight.
-          const response = await fetch(`/api/documents/${id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content }),
-            keepalive: true,
-          });
-          if (!response.ok) throw new Error('Could not save document.');
-        } else {
-          await api.updateDocument(id, { content });
-        }
+        const saved = await api.updateDocument(id, { content, baseContentVersion: version.value }, keepalive);
+        if (!saved.contentVersion) throw new Error('Save response was missing the new version.');
+        version.value = saved.contentVersion;
       }, (state) => {
         if (!cancelled && queueRef.current === queue) setSaveState(state);
       });
@@ -139,6 +137,27 @@ export default function EditorPage() {
     const saved = await flush();
     if (saved) navigate('/documents');
     else setLeaving(false); // keep the draft visible and retryable
+  }
+
+  async function recoverDraft() {
+    const queue = queueRef.current;
+    if (!doc || !queue?.conflicted || recovering) return;
+    const snapshot = queue.snapshot;
+    setRecovering(true);
+    setRecoveryError(null);
+    try {
+      // The server creates a new owned document without inheriting sharing.
+      // Never overwrite the changed original or discard a newer local edit.
+      const suffix = ' (recovered draft)';
+      const copyTitle = `${doc.title.slice(0, 200 - suffix.length)}${suffix}`;
+      const copy = (await api.createDocument(copyTitle, snapshot)).document;
+      if (!queue.acknowledgeRecovery(snapshot)) {
+        setRecoveryError('A copy was saved, but newer local changes remain. Save another copy to preserve them.');
+        return;
+      }
+      navigate(`/documents/${copy.id}`);
+    } catch (err) { setRecoveryError(errorMessage(err)); }
+    finally { setRecovering(false); }
   }
 
   function startTitleEdit() {
@@ -210,7 +229,7 @@ export default function EditorPage() {
     <div className="app-shell single">
       <header className="ed-header">
         <div className="ed-left">
-          <button className="crumb" onClick={() => void leaveDocument()} disabled={leaving}>
+          <button className="crumb" onClick={() => void leaveDocument()} disabled={leaving || recovering}>
             <IconBack width={16} height={16} /> Documents
           </button>
           <span className="crumb-sep" aria-hidden="true">
@@ -251,7 +270,7 @@ export default function EditorPage() {
           {canEdit && <span
             className={`save-state ${saveState}`}
             aria-live="polite"
-            role={saveState === 'error' ? 'alert' : 'status'}
+            role={saveState === 'error' || saveState === 'conflict' ? 'alert' : 'status'}
           >
             {saveState === 'saved' && (
               <>
@@ -267,6 +286,7 @@ export default function EditorPage() {
                 <IconAlert width={14} height={14} /> Not saved — Retry
               </button>
             )}
+            {saveState === 'conflict' && <><IconAlert width={14} height={14} /> Changes conflict</>}
           </span>}
           <PresenceIndicator docId={doc.id} currentUser={user} />
           <button className="btn btn-quiet ed-collab-btn" ref={historyTriggerRef} onClick={() => setHistoryOpen(true)} disabled={titleEditing}>History</button>
@@ -277,11 +297,20 @@ export default function EditorPage() {
         </div>
       </header>
 
+      {saveState === 'conflict' && <aside className="draft-conflict" role="alert">
+        <div><strong>Your draft has not overwritten the shared document.</strong><p>Another tab or collaborator changed the saved content. Preserve your rich-text draft as a separate owned copy; the original stays unchanged.</p>
+          {recoveryError && <p>{recoveryError}</p>}
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => void recoverDraft()} disabled={recovering}>
+          {recovering ? 'Saving copy…' : 'Save draft as a copy'}
+        </button>
+      </aside>}
+
       <Editor
         key={`${doc.id}:${editorRevision}`}
         initialContent={doc.content}
         documentTitle={doc.title}
-        readOnly={!canEdit}
+        readOnly={!canEdit || recovering}
         onChange={handleContentChange}
       />
 
@@ -308,6 +337,7 @@ export default function EditorPage() {
           flush={flush}
           onRestore={(restored) => {
             queueRef.current?.replacePersisted(restored.content);
+            if (contentVersionRef.current) contentVersionRef.current.value = restored.contentVersion;
             setDoc(restored);
             setEditorRevision((n) => n + 1);
             setSaveState('saved');
